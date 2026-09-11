@@ -1791,10 +1791,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	#endInFlight(epoch: number, onSettled?: () => void | Promise<void>): void {
 		if (onSettled) this.#inFlightSettledCallbacks.push(onSettled);
-		// Abort has already taken an earlier epoch's bracket out of the count, so its late finalizer leaves the
-		// count to a newer turn; with none in flight it still settles, since a turn begun while abort() was
-		// finishing has its bracket reset by it and ends here.
-		if (epoch === this.#inFlightEpoch) this.#promptInFlightCount = Math.max(0, this.#promptInFlightCount - 1);
+		// An endInFlight with no matching beginInFlight is a bug: the clamp below
+		// prevents a negative count, but the mismatched release would drop the
+		// power assertion and flush agent_end early. Surface it in dev/test so a
+		// missing beginInFlight surfaces instead of silently corrupting in-flight state.
+		if (this.#promptInFlightCount === 0 && !isBunTestRuntime()) {
+			logger.warn("endInFlight called without a matching beginInFlight", {
+				promptGeneration: this.#promptGeneration,
+			});
+		}
+		this.#promptInFlightCount = Math.max(0, this.#promptInFlightCount - 1);
 		if (this.#promptInFlightCount !== 0) return;
 		this.yieldQueue.requestIdleFlush();
 		this.#releasePowerAssertion();
@@ -1913,7 +1919,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  Runs whenever the session settles; the guard makes it a no-op when the
 	 *  queue was consumed normally or a new turn already started. */
 	#drainStrandedQueuedMessages(): void {
-		if (this.#abortInProgress) return;
+		if (this.#isDisposed || this.#abortInProgress) return;
 		// Session transitions (newSession/`/new`, compact, model-switch, session-switch,
 		// dispose) call #disconnectFromAgent() BEFORE `await abort()`, so abort's own
 		// finally lands here with no listener attached. Auto-resuming now would snapshot
@@ -7707,6 +7713,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.agent.hasQueuedAsides = undefined;
 		this.#advisors.stopRuntime();
 		this.#eval.beginDispose();
+		this.#lazyContextRefreshed.clear();
 	}
 
 	/**

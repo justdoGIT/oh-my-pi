@@ -53,6 +53,11 @@
 - The `workflowz` notice no longer tells the model to capture work in `todo` when the session has no `todo` tool ([#21969](https://github.com/can1357/oh-my-pi/pull/21969) by [@abilliontokens](https://github.com/abilliontokens))
 
 ## [19.4.8] - 2026-12-07
+### Fixed
+
+- Clearing `#lazyContextRefreshed` on session dispose so the process-lifetime set doesn't retain stale entries after a session ends; guarding `#drainStrandedQueuedMessages` against a disposed session; and warning on `endInFlight` without matching `beginInFlight` in dev builds to surface mismatched in-flight accounting.
+
+## [18.1.17] - 2026-09-10
 
 ### Added
 

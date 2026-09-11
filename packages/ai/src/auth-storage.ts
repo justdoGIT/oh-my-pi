@@ -149,41 +149,46 @@ export class AuthStorage {
 		this.#backend = isAuthStorageBackend(source) ? source : new LocalAuthStorageBackend(source, options);
 	}
 
-	/** Stored credential rows, change/disable events, broker snapshot. */
-	get credentials(): CredentialsApi {
-		return this.#backend.credentials;
-	}
-	/** Provider auth cascade and key overrides. */
-	get keys(): KeysApi {
-		return this.#backend.keys;
-	}
-	/** OAuth login, account access, listings, refresh. */
-	get oauth(): OAuthApi {
-		return this.#backend.oauth;
-	}
-	/** Session → account pins. */
-	get sessions(): SessionsApi {
-		return this.#backend.sessions;
-	}
-	/** Usage reports, header ingestion, history. */
-	get usage(): UsageApi {
-		return this.#backend.usage;
-	}
-	/** Model pool health and per-credential probes. */
-	get health(): HealthApi {
-		return this.#backend.health;
-	}
-	/** Usage-limit marking and credential rotation. */
-	get limits(): LimitsApi {
-		return this.#backend.limits;
-	}
-	/** Saved rate-limit resets. */
-	get resets(): ResetsApi {
-		return this.#backend.resets;
-	}
-	/** Persisted rate-limit blocks (auth-broker server seam). */
-	get blocks(): BlocksApi {
-		return this.#backend.blocks;
+	constructor(store: AuthCredentialStore, options: AuthStorageOptions = {}) {
+		this.#store = store;
+		this.#configValueResolver = options.configValueResolver ?? defaultConfigValueResolver;
+		this.#usageProviderResolver = options.usageProviderResolver ?? resolveDefaultUsageProvider;
+		this.#rankingStrategyResolver = options.rankingStrategyResolver ?? resolveDefaultRankingStrategy;
+		this.#usageCache = new AuthStorageUsageCache(this.#store);
+		// Opportunistic hygiene, once per AuthStorage lifetime: drop expired
+		// cache rows (24h last-good retention). A cheap indexed DELETE;
+		// failures must never block construction.
+		try {
+			this.#store.cleanExpiredCache();
+		} catch (err) {
+			// Best-effort hygiene: a corrupted cache at init is non-fatal, but log
+			// it so a re-query hitting the same corruption is traceable. The block
+			// store below latches its own init-time corruption separately.
+			logger.warn("cleanExpiredCache failed during AuthStorage init", { error: String(err) });
+		}
+		try {
+			this.#store.cleanExpiredCredentialBlocks?.(Date.now());
+		} catch (err) {
+			// Best-effort, but init-time corruption must latch the block store
+			// immediately so the first evaluation doesn't re-query a broken DB.
+			this.#handlePersistedBlockStoreError(err);
+		}
+		this.#usageFetch = options.usageFetch ?? fetch;
+		this.#usageRequestTimeoutMs = options.usageRequestTimeoutMs ?? DEFAULT_USAGE_REQUEST_TIMEOUT_MS;
+		this.#refreshOAuthCredentialOverride = options.refreshOAuthCredential;
+		this.#fetchUsageReportsOverride = options.fetchUsageReports;
+		this.#sourceLabel = options.sourceLabel;
+		if (options.onCredentialDisabled) {
+			// Constructor-registered subscribers are permanent for this AuthStorage's lifetime;
+			// the unsubscribe handle is intentionally discarded.
+			this.onCredentialDisabled(options.onCredentialDisabled);
+		}
+		this.#usageLogger =
+			options.usageLogger ??
+			({
+				debug: (message, meta) => logger.debug(message, meta),
+				warn: (message, meta) => logger.warn(message, meta),
+			} satisfies UsageLogger);
 	}
 
 	/**
