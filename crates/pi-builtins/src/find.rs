@@ -3342,8 +3342,11 @@ pub mod matchers {
 		fn get_time(matcher_io: &mut MatcherIO, today_start: bool, time_zone: &TimeZone) -> SystemTime {
 			if today_start {
 				// Resolve midnight in the shell's zone, including offset transitions.
-				Timestamp::try_from(matcher_io.now()).unwrap()
-					.to_zoned(time_zone.clone()).start_of_day().unwrap().timestamp().into()
+				Timestamp::try_from(matcher_io.now())
+					.ok()
+					.and_then(|ts| ts.to_zoned(time_zone.clone()).start_of_day().ok())
+					.map(|zoned| zoned.timestamp().into())
+					.unwrap_or_else(|| matcher_io.now())
 			} else {
 				matcher_io.now()
 			}
