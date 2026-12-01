@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { expandWindowsLongPath } from "@oh-my-pi/pi-natives/path";
 import { getTerminalId } from "../utils/ttyid";
 import {
 	getCustomSessionFilesDir,
@@ -136,12 +137,13 @@ interface DefaultSessionDirNames {
 function getDefaultSessionDirName(cwd: string): DefaultSessionDirNames {
 	const resolvedCwd = path.resolve(cwd);
 	const canonicalCwd = resolveEquivalentPath(resolvedCwd);
-	const home = os.homedir();
-	const canonicalHome = resolveEquivalentPath(home);
-	const tempRoot = os.tmpdir();
-	const canonicalTempRoot = resolveEquivalentPath(tempRoot);
-	const homeRelative = path.relative(canonicalHome, canonicalCwd);
-	const tempRelative = path.relative(canonicalTempRoot, canonicalCwd);
+	// `realpathSync` keeps Windows 8.3 aliases (`%TEMP%` is often `C:\Users\ADMINI~1\...`)
+	// while terminals launch with the long cwd: expand every side before comparing roots.
+	const comparableCwd = expandWindowsLongPath(canonicalCwd);
+	const canonicalHome = expandWindowsLongPath(resolveEquivalentPath(os.homedir()));
+	const canonicalTempRoot = expandWindowsLongPath(resolveEquivalentPath(os.tmpdir()));
+	const homeRelative = path.relative(canonicalHome, comparableCwd);
+	const tempRelative = path.relative(canonicalTempRoot, comparableCwd);
 	const inHome = isRelativeWithin(homeRelative);
 	let encodedDirName: string;
 	let shadowedHomeDirName: string | undefined;
@@ -259,6 +261,20 @@ export function resolveManagedSessionRoot(sessionDir: string, cwd: string): stri
  */
 export function sessionDirForCwd(cwd: string, sessionsRoot: string = getSessionsDir()): string {
 	return path.join(sessionsRoot, getDefaultSessionDirName(cwd).encodedDirName);
+}
+
+/** Current and legacy bucket names a project may already have on disk. */
+export function sessionDirNamesForCwd(cwd: string): Set<string> {
+	const names = getDefaultSessionDirName(cwd);
+	const legacy = new Set([
+		names.encodedDirName,
+		encodeLegacyAbsoluteSessionDirName(names.resolvedCwd),
+		encodeLegacyAbsoluteSessionDirName(resolveEquivalentPath(cwd)),
+		names.hashedDirName,
+	]);
+	if (names.shadowedHomeDirName) legacy.add(names.shadowedHomeDirName);
+	if (names.shadowedHomeHashedDirName) legacy.add(names.shadowedHomeHashedDirName);
+	return legacy;
 }
 
 /** Session buckets for both backends, including removed worktrees whose sessions can be resumed. */
