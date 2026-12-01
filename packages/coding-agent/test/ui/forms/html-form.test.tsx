@@ -14,7 +14,6 @@ import { CORPUS_NOW } from "@oh-my-pi/pi-tui/testing/corpus";
 import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
 import { parseHtmlForm } from "../../../src/tools/html-form/parse";
 import { formMedia, HtmlFormDialog, HtmlFormModel } from "../../../src/ui/forms/html-form";
-import "../../../src/ui/styles/dock/covering";
 import "../../../src/ui/styles/panels/ask-dialog";
 import { figureWorkSettled } from "../../../src/ui/transcript/figures";
 import { corpusSuite, type Driver, type Mounted, settle } from "../setup/harness";
@@ -67,21 +66,21 @@ function formTerm(html: string, options: FormTermOptions = {}) {
 	const skipNotice = options.skipNotice;
 	const dialog = () => (
 		<HtmlFormDialog
+			key="ask"
 			model={model}
 			terminalRows={() => terminalRows}
 			skipNotice={skipNotice === undefined ? undefined : () => skipNotice}
 		/>
 	);
 	const widgets = options.widgets;
+	// The ask is a dock node of its own beside other dock rows, as the app mounts it.
 	const term = createTestTerminal(
 		() => ({
 			dock:
 				widgets === undefined
 					? dialog()
 					: [
-							<col key="ask" role="omp.dock.covering">
-								{dialog()}
-							</col>,
+							dialog(),
 							<col key="widgets">
 								{Array.from({ length: widgets }, (_, i) => (
 									<text key={`w${i}`} spans={[{ t: `widget ${i + 1}` }]} />
@@ -91,8 +90,7 @@ function formTerm(html: string, options: FormTermOptions = {}) {
 		}),
 		{ columns, rows, ...(options.dark ? { theme: loadThemeSync("dark") } : {}) },
 	);
-	const top = term.surface.dock()[0]!;
-	term.focus(widgets === undefined ? top : top.children()[0]!);
+	term.focus(term.surface.dock()[0]!);
 	return {
 		term,
 		model,
@@ -200,6 +198,26 @@ test("terminal: a table cell's <mark> sits on the measured column width", () => 
 		60,
 	);
 	expect(painted.map(row => stripEscapes(row).trimEnd()).join("\n")).toContain("Review stale x  a");
+});
+
+test("terminal: a table wider than the dialog wraps every cell in its column instead of cutting rows", () => {
+	const first =
+		"A. A long option description that runs well past the width of the dialog, the way decision forms often do";
+	const second = "Low, because the existing rule already covers it";
+	const painted = rows(
+		`<form><table><tr><th>Option</th><th>Risk</th><th>Gap left</th></tr><tr><td>${first}</td><td>${second}<br>Second line</td><td>None</td></tr></table>${choice("radio", "x", "a", "A", true)}</form>`,
+		80,
+	).map(row => stripEscapes(row).trimEnd());
+	// Each cell wraps inside its column, a row is as tall as its tallest cell and the <br> starts a line.
+	expect(painted.slice(1, 8)).toEqual([
+		"│ Option                                         Risk                    Gap   │",
+		"│                                                                        left  │",
+		"│ ──────────────────────────────────────────────────────────────────────────── │",
+		"│ A. A long option description that runs well    Low, because the        None  │",
+		"│ past the width of the dialog, the way          existing rule already         │",
+		"│ decision forms often do                        covers it                     │",
+		"│                                                Second line                   │",
+	]);
 });
 
 test.each([

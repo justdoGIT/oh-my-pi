@@ -17,6 +17,7 @@ import { type Block, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { type EditorRow, layoutText, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { paintPicture } from "@oh-my-pi/pi-tui/term/painters/image";
 import { mermaidRows } from "@oh-my-pi/pi-tui/text/markdown/mermaid";
+import { fitColumns, longestWord } from "@oh-my-pi/pi-tui/text/markdown/table";
 import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import {
@@ -36,9 +37,8 @@ import { type FormPart, isFoldCaption } from "../../forms/html-form/layout";
 import { type MediaState, pictureRowLimit } from "../../forms/html-form/media";
 import { rasterLabel } from "../../transcript/figures/svg";
 import { type Active, type HtmlFormModel, isDropdown, OTHER_ROW } from "../../forms/html-form/model";
-import { foldPills } from "../../overlays/panels/ask-dialog";
 import type { LineState } from "../../overlays/settings/line-edit";
-import { defineAskCardLook } from "../panels/ask-dialog";
+import { defineAskCardLook, pillChipsLine } from "../panels/ask-dialog";
 import { bindingGlyph, boxRows } from "../panels/common";
 import { getKeybindings } from "../../../config/keybindings/keybindings";
 import { actionKey, formatKeyHint } from "../../keys/hints";
@@ -108,6 +108,8 @@ export function htmlFormKeyHints(model: HtmlFormModel): string {
 	}
 	return hints.join(" · ");
 }
+/** Cells between table columns. */
+const TABLE_GAP = 2;
 const DROPDOWN_RIGHT_MARGIN = 2;
 /** A text block of at most this many rows right before a field is its caption: no blank row parts them. */
 const CAPTION_MAX_ROWS = 4;
@@ -264,25 +266,45 @@ export function blockLines(
 		case "mermaid":
 			return mermaidRows(block.source, width, theme) ?? codeLines(theme, block.source, width);
 		case "table": {
+			// Columns take their widest line when the table fits, else shrink toward their longest
+			// word as markdown tables do; each cell wraps in its column (keeping `<br>` breaks) and a
+			// row is as tall as its tallest cell.
 			const cols = Math.max(0, ...block.rows.map(row => row.length));
-			const widths = Array.from({ length: cols }, (_, j) =>
-				Math.max(0, ...block.rows.map(row => visibleWidth(spansText(row[j] ?? [])))),
-			);
-			const line = (row: readonly FormSpan[][], head: boolean): string =>
-				truncate(
-					row
-						.map((cell, j) => {
-							const pad = j === cols - 1 ? "" : " ".repeat(widths[j]! - visibleWidth(spansText(cell)) + 2);
-							const text = styled(theme, cell, head ? "text" : "muted");
-							return `${head ? theme.style("strong", text) : text}${pad}`;
-						})
-						.join(""),
-					width,
-					"…",
+			const natural = Array.from({ length: cols }, () => 0);
+			const words = Array.from({ length: cols }, () => 1);
+			for (const row of block.rows) {
+				row.forEach((cell, j) => {
+					const text = spansText(cell);
+					for (const part of text.split("\n")) natural[j] = Math.max(natural[j]!, visibleWidth(part));
+					words[j] = Math.max(words[j]!, longestWord(text));
+				});
+			}
+			const available = width - TABLE_GAP * Math.max(0, cols - 1);
+			const widths =
+				natural.reduce((a, b) => a + b, 0) <= available ? natural : fitColumns(natural, words, available);
+			const rowLines = (row: readonly FormSpan[][], head: boolean): string[] => {
+				const cells = widths.map((w, j) => {
+					const text = styled(theme, row[j] ?? [], head ? "text" : "muted");
+					const lines = wrap(head ? theme.style("strong", text) : text, Math.max(1, w));
+					while (lines.length > 1 && lines.at(-1) === "") lines.pop();
+					return lines;
+				});
+				const height = Math.max(1, ...cells.map(lines => lines.length));
+				return Array.from({ length: height }, (_, i) =>
+					clip(
+						cells
+							.map((lines, j) => {
+								const line = lines[i] ?? "";
+								return j === cols - 1 ? line : `${padTo(line, widths[j]!)}${spaces(TABLE_GAP)}`;
+							})
+							.join(""),
+						width,
+					),
 				);
+			};
 			const out: string[] = [];
 			block.rows.forEach((row, r) => {
-				out.push(line(row, r < block.headerRows));
+				out.push(...rowLines(row, r < block.headerRows));
 				if (r === block.headerRows - 1) out.push(theme.fg("dim", "─".repeat(width)));
 			});
 			return out;
@@ -347,16 +369,7 @@ function foldLines(theme: Theme, model: HtmlFormModel, index: number, width: num
 		lines.push(`  ${truncate(shown, inner, "…")}`);
 	} else {
 		const { pills, note } = model.foldChoice(index);
-		const { shown, hidden } = foldPills(pills);
-		const chips = shown.map(pill =>
-			pill.chosen
-				? theme.bg("toolSuccessBg", theme.fg("success", ` ✓ ${pill.cut} `))
-				: theme.bg("selectedBg", theme.fg("muted", ` ${pill.cut} `)),
-		);
-		if (hidden > 0) chips.push(theme.bg("selectedBg", theme.fg("dim", ` +${hidden} `)));
-		// The note on the answer follows its chips.
-		const noted = note && shown.some(pill => pill.chosen) ? theme.fg("dim", `  ✎ ${truncate(note, 60, "…")}`) : "";
-		lines.push(`  ${truncate(`${chips.join(" ")}${noted}`, inner, "…")}`);
+		lines.push(`  ${truncate(pillChipsLine(theme, pills, note), inner, "…")}`);
 	}
 	if (error) for (const row of wrap(theme.fg("error", error), inner)) lines.push(`  ${row}`);
 	return lines;

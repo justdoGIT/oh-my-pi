@@ -62,7 +62,7 @@ import type {
 	ClientBridgeTerminalHandle,
 	ClientBridgeTerminalOutput,
 } from "../session/client-bridge";
-import { DEFAULT_MAX_BYTES, enforceInlineByteCap } from "./streaming-output";
+import { DEFAULT_MAX_BYTES, enforceInlineByteCap, saveOutputArtifact } from "./streaming-output";
 import { resolveCliEntryCmd } from "../subprocess/worker-client";
 import { TerminalGraphicsDecoder } from "../utils/terminal-graphics";
 import { appendImageLinks } from "../utils/image-temp";
@@ -78,7 +78,7 @@ import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
-import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
+import { O2CTL_COMMAND, runO2ctlCommand } from "../o2ctl";
 import { formatArtifactErrorNotice } from "./output-meta-format";
 import { formatOutputNotice } from "./output-meta-format";
 import { outputMeta, resolveInlineByteCapBudget } from "./output-meta";
@@ -527,18 +527,7 @@ function resolveBashPatternDecision(
 	return { kind: "unmatched" };
 }
 
-async function saveBashOriginalArtifact(session: ToolSession, originalText: string): Promise<string | undefined> {
-	try {
-		const alloc = await session.allocateOutputArtifact?.();
-		if (!alloc?.path || !alloc.id) return undefined;
-		await Bun.write(alloc.path, originalText);
-		return alloc.id;
-	} catch {
-		return undefined;
-	}
-}
-
-const BASH_TIMEOUT_DESCRIPTION = `timeout in seconds; 0 disables the command deadline; nonzero values are clamped to ${TOOL_TIMEOUTS.bash.min}-${TOOL_TIMEOUTS.bash.max}`;
+const BASH_TIMEOUT_DESCRIPTION = `timeout in seconds; 0 disables the command deadline unless tools.maxTimeout caps it; nonzero values are clamped to ${TOOL_TIMEOUTS.bash.min}-${TOOL_TIMEOUTS.bash.max}`;
 
 // Blank stays valid: some tool-call layers spell an unset field as "".
 const SERVICE_NAME = type(/^(?:\s*|[A-Za-z0-9][A-Za-z0-9._-]{0,47})$/).describe(
@@ -692,6 +681,12 @@ const NO_PIDS = (): readonly number[] => [];
 const FORK_STATE_LOST_NOTICE = "[shell busy; state not kept]";
 /** Shown when such a call left background jobs running: they stay in the copy. */
 const FORK_JOBS_NOTICE = "[jobs invisible to later calls]";
+/**
+ * Shown when `exit` or `set -e` ended the call: names the termination path
+ * only. It makes no claim about what was left, since a trailing `exit` sets
+ * the flag with nothing after it.
+ */
+const ENDED_BY_EXIT_NOTICE = "[ended by exit/errexit]";
 
 /**
  * Names what a command changed in the session shell that the next call starts without: a `cd`
@@ -1105,6 +1100,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			allowCompoundCommands:
 				cfgBashAllowCompoundCommands.get(this.session.settings) && bashApprovalDialect(shellConfig.shell) !== null,
 			hasLaunch: this.#launchEnabled,
+			hasMcpMount: this.#mcpEnabled,
 			hasPty: this.#ptyAvailable || this.#launchEnabled,
 			// The embedded shell's session env is the shell config env (see bash-executor).
 			builtins: shellBuiltins(shellConfig.env),
@@ -1116,6 +1112,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		if (this.#launchEnabled) return asyncEnabled ? bashSchemaWithAsyncAndService : bashSchemaWithService;
 		if (this.#ptyAvailable) return asyncEnabled ? bashSchemaWithAsync : bashSchemaBase;
 		return asyncEnabled ? bashSchemaWithAsyncNoPty : bashSchemaBaseNoPty;
+	}
+
+	/** Whether `o2ctl mcp` is served: the session has MCP. */
+	get #mcpEnabled(): boolean {
+		return this.session.mcpManager !== undefined && this.session.enableMCP !== false;
 	}
 
 	/** Whether `pty: true` can get a terminal: only an interactive UI hosts one. */
@@ -1151,10 +1152,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	}
 
 	/**
-	 * Session tool commands for one embedded shell run, plus `o2ctl` while services can launch;
-	 * undefined when there are none. The handler lives as long as the run: `signal` is the run's
-	 * own, and every tool dispatch lands in `recorder`, after which `onChange` re-emits the run's
-	 * frame.
+	 * Session tool commands for one embedded shell run, plus `o2ctl` while services can launch or
+	 * the session has MCP; undefined when there are none. The handler lives as long as the run:
+	 * `signal` is the run's own, every tool dispatch runs as a child of `toolCallId` (its
+	 * `parentToolCallId`), and every dispatch lands in `recorder`, after which `onChange` re-emits
+	 * the run's frame.
 	 */
 	#shellCommands(
 		names: readonly string[],
@@ -1167,14 +1169,15 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		},
 	): ShellCommands | undefined {
 		// A mounted tool of that name keeps it.
-		const o2ctl = this.#launchEnabled && !names.includes(O2CTL_COMMAND);
+		const namespaces = { services: this.#launchEnabled, mcp: this.#mcpEnabled };
+		const o2ctl = (namespaces.services || namespaces.mcp) && !names.includes(O2CTL_COMMAND);
 		if (names.length === 0 && !o2ctl) return undefined;
 		const { recorder, onChange } = options;
 		const tools = createToolCommandHandler({
 			session: this.session,
 			toolCallId: options.toolCallId,
 			signal: options.signal,
-			context: options.context,
+			context: options.context && { ...options.context, parentToolCallId: options.toolCallId },
 			onDispatch: (dispatch, index) => {
 				recorder.finish(dispatch, index);
 				onChange?.();
@@ -1188,7 +1191,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			names: o2ctl ? [...names, O2CTL_COMMAND] : [...names],
 			handler: request =>
 				o2ctl && request.name === O2CTL_COMMAND
-					? runO2ctlCommand(this.session, request, options.signal)
+					? runO2ctlCommand(this.session, request, namespaces, options.signal)
 					: tools(request),
 		};
 	}
@@ -1398,6 +1401,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				if (notice) notices.push(notice);
 			}
 		}
+		if ("exited" in result && result.exited) notices.push(ENDED_BY_EXIT_NOTICE);
 		const resetNotice = formatShellResetNotice(result, this.session.cwd);
 		if (resetNotice) notices.push(resetNotice);
 		const fork = "fork" in result ? result.fork : undefined;
@@ -1448,7 +1452,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			maxBytes: resolveInlineByteCapBudget(this.session.settings),
 			saveArtifact: result.artifactError
 				? undefined
-				: (full: string) => result.artifactId ?? saveBashOriginalArtifact(this.session, full),
+				: (full: string) => result.artifactId ?? saveOutputArtifact(this.session, full),
 		};
 
 		if (isTimeout) {
@@ -1760,7 +1764,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 									});
 								}
 							: undefined,
-						onMinimizedSave: originalText => saveBashOriginalArtifact(this.session, originalText),
+						onMinimizedSave: originalText => saveOutputArtifact(this.session, originalText),
 						streams,
 						onStart: probe => {
 							pids = probe;
@@ -2126,10 +2130,13 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 
 		// A timeout of 0 is an explicit long-running-command contract: the user
 		// must still cancel the call or job, but OMP does not impose a deadline.
+		// A positive `tools.maxTimeout` caps it like any other value (#21164).
 		const requestedTimeoutSec = rawTimeout ?? 300;
-		const timeoutDisabled = requestedTimeoutSec === 0;
 		const maxTimeout = cfgToolsMaxTimeout.get(this.session.settings);
-		const timeoutSec = timeoutDisabled ? undefined : clampTimeout("bash", requestedTimeoutSec, maxTimeout);
+		const timeoutDisabled = requestedTimeoutSec === 0 && !(maxTimeout > 0);
+		const timeoutSec = timeoutDisabled
+			? undefined
+			: clampTimeout("bash", requestedTimeoutSec === 0 ? maxTimeout : requestedTimeoutSec, maxTimeout);
 		const timeoutMs = timeoutSec === undefined ? undefined : timeoutSec * 1000;
 		if (timeoutSec !== undefined && timeoutSec !== requestedTimeoutSec) {
 			pendingNotices.push(formatTimeoutClampNotice(requestedTimeoutSec, timeoutSec));
@@ -2660,7 +2667,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 									emitFrame();
 								}
 							: undefined,
-					onMinimizedSave: originalText => saveBashOriginalArtifact(this.session, originalText),
+					onMinimizedSave: originalText => saveOutputArtifact(this.session, originalText),
 				});
 		const wallTimeMs = performance.now() - wallTimeStart;
 		if (result.cancelled) {

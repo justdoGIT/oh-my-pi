@@ -83,12 +83,12 @@ function evalTimeoutSchema(maxTimeout?: number) {
 	const { min, max } = TOOL_TIMEOUTS.eval;
 	// The deadline an omitted `timeout` resolves to, after any configured ceiling.
 	const defaultTimeout = clampTimeout("eval", undefined, maxTimeout);
-	const configured =
+	const disabled =
 		maxTimeout !== undefined && maxTimeout > 0
-			? ` Configured tools.maxTimeout: ${maxTimeout}s (effective ceiling ${clampTimeout("eval", max, maxTimeout)}s).`
-			: "";
+			? `0 means the ceiling. Configured tools.maxTimeout: ${maxTimeout}s (effective ceiling ${clampTimeout("eval", max, maxTimeout)}s).`
+			: "0 disables it.";
 	return type("number").describe(
-		`Cell deadline in seconds (default ${defaultTimeout}); nonzero values clamp to ${min}–${max}; 0 disables it.${configured}`,
+		`Cell deadline in seconds (default ${defaultTimeout}); nonzero values clamp to ${min}–${max}; ${disabled}`,
 	);
 }
 
@@ -370,10 +370,15 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 		if (!session) throw new ToolError("Eval tool requires a session when not using proxy executor");
 
 		noteEvalPreludesNamed(params.code, params.language, session);
+		const excludeWebP = webpExclusionForModel(session.getActiveModel?.());
 		const language: EvalLanguage = params.language === "py" ? "python" : params.language;
 		// Bound backend discovery by the cell timeout too: a hung probe would otherwise wedge the turn (#9466).
+		// `timeout: 0` disables the deadline unless a positive `tools.maxTimeout` caps it (#21164).
+		const maxTimeout = cfgToolsMaxTimeout.get(session.settings);
 		const timeoutSec =
-			params.timeout === 0 ? 0 : clampTimeout("eval", params.timeout, cfgToolsMaxTimeout.get(session.settings));
+			params.timeout === 0 && !(maxTimeout > 0)
+				? 0
+				: clampTimeout("eval", params.timeout === 0 ? maxTimeout : params.timeout, maxTimeout);
 		const notice =
 			params.timeout !== undefined && params.timeout !== timeoutSec
 				? formatTimeoutClampNotice(params.timeout, timeoutSec)
@@ -398,7 +403,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 			reset: params.reset ?? false,
 			backend,
 			notice,
-			excludeWebP: webpExclusionForModel(session.getActiveModel?.()),
+			excludeWebP,
 			sessionAbort: sessionAbortController,
 		};
 		const emitToolUpdate: EmitUpdate | undefined = onUpdate
