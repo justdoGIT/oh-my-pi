@@ -1,9 +1,18 @@
-# Cargo environment for the workspace.
-#
-# Native CMake builds use Ninja: Xcode's GNU make 3.81 can block while reading
-# cargo's forwarded jobserver pipe. CI images and the Nix dev shell include
-# Ninja; macOS dev hosts need `brew install ninja`.
+# SCCache distributed config for oh-my-pi (19 crates)
+# Local cluster sufficient (2 waves)
+
+[build]
+rustc-wrapper = "sccache"
+jobs = 8
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "codegen-units=4"]
+
 [env]
+SCCACHE_DIST = "1"
+SCCACHE_DIST_SCHEDULER_URL = "http://192.168.1.2:10600"
+RUSTFLAGS = "-C codegen-units=4"
+CARGO_BUILD_JOBS = "8"
 CMAKE_GENERATOR = "Ninja"
 # PCRE2 compiled in, as the shipped addon builds it
 # (`packages/natives/scripts/build-bindings.ts`): a system libpcre2 would make
@@ -17,7 +26,7 @@ PCRE2_SYS_STATIC = "1"
 [unstable]
 embed-metadata = false
 # Enables `build.fingerprint = "content"` below.
-checksum-freshness = true
+checksum-freshness = true:
 
 [build]
 # Freshness by content checksum instead of mtime: concurrent agent sessions,

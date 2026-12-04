@@ -13,7 +13,7 @@ const NO_REPLAY = { requiresReasoningContentForToolCalls: false };
 const QWEN_EFFORT = { thinkingFormat: "openai", reasoningDisableMode: "none-effort" };
 
 describe("Groq wire compat", () => {
-	it("never replays reasoning_content on Kimi tool-call turns, unlike other hosts", () => {
+it("never replays reasoning_content on Kimi tool-call turns, unlike other hosts", () => {
 		expect(getBundledModel("groq", "moonshotai/kimi-k2-instruct").compat).toMatchObject(NO_REPLAY);
 		expect(getBundledModel("groq", "moonshotai/kimi-k2-instruct-0905").compat).toMatchObject(NO_REPLAY);
 		expect(resolveModelPolicy(discovered("moonshotai/kimi-k2-instruct-1205", false)).compat).toMatchObject(NO_REPLAY);
@@ -33,8 +33,22 @@ describe("Groq wire compat", () => {
 			Effort.Medium,
 			Effort.High,
 		]);
-		// Qwen 3.6 takes only `default` (thinking on) or `none`.
+// Qwen 3.6 takes only `default` (thinking on) or `none`.
 		const qwen36 = getBundledModel("groq", "qwen/qwen3.6-27b");
 		expect(qwen36.thinking).toMatchObject({ efforts: [Effort.High], effortMap: { high: "default" } });
+	});
+
+	it("includes current production models in seed", () => {
+		const models = [
+			"llama-3.1-8b-instant",
+			"llama-3.3-70b-versatile",
+			"openai/gpt-oss-120b",
+			"openai/gpt-oss-20b",
+			"openai/gpt-oss-safeguard-20b",
+			"qwen/qwen3.8-27b",
+		];
+		for (const id of models) {
+			expect(getBundledModel("groq", id)).toBeDefined();
+		}
 	});
 });

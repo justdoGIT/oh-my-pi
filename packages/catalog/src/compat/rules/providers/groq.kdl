@@ -3,7 +3,10 @@
 provider "groq" {
 	default-model "openai/gpt-oss-120b"
 	env "GROQ_API_KEY"
-
+	dynamic-models-authoritative #true
+	discovery label="Groq" allow-unauthenticated=#true {
+		// Public /v1/models endpoint; authoritative once discovery succeeds.
+	}
 	// Groq validates assistant message properties and refuses `reasoning_content`
 	// (400 "property 'reasoning_content' is unsupported"), so the Kimi lineage's
 	// tool-call replay field, real or the "." placeholder, is never sent here.
@@ -20,13 +23,65 @@ provider "groq" {
 		thinking-format "openai"
 		reasoning-disable-mode "none-effort"
 		thinking-efforts "low" "medium" "high"
-	}
-	// Qwen 3.6 only takes `default` (thinking) or `none` (off), per its Groq
-	// model card.
-	models "qwen/qwen3.6-27b" {
-		thinking-efforts "high"
 		thinking-effort-map {
-			high "default"
+			low "low"
+			medium "medium"
+			high "high"
+		}
+	}
+	// Current production models (2026-12-04); seed ensures availability when unauthenticated.
+	// Discovery runs unauthenticated but Groq's /v1/models requires a key, so the seed is primary.
+	seed api="openai-completions" base-url="https://api.groq.com/openai/v1" bundle="always" {
+		model "llama-3.1-8b-instant" name="Llama 3.1 8B Instant" {
+			reasoning #false
+			input "text"
+			cost input=0.05 output=0.08 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=131072
+		}
+		model "llama-3.3-70b-versatile" name="Llama 3.3 70B Versatile" {
+			reasoning #false
+			input "text"
+			cost input=0.59 output=0.79 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=32768
+		}
+		model "openai/gpt-oss-120b" name="GPT-OSS 120B" {
+			reasoning #true
+			input "text"
+			cost input=0.33 output=0.71 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=65536
+			thinking-mode "effort"
+			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+		}
+		model "openai/gpt-oss-20b" name="GPT-OSS 20B" {
+			reasoning #true
+			input "text"
+			cost input=0.17 output=0.36 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=65536
+			thinking-mode "effort"
+			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+		}
+		model "openai/gpt-oss-safeguard-20b" name="GPT-OSS Safeguard 20B" {
+			reasoning #true
+			input "text"
+			cost input=0.17 output=0.36 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=65536
+			thinking-mode "effort"
+			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+		}
+		model "qwen/qwen3.8-27b" name="Qwen 3.8 27B" {
+			reasoning #true
+			input "text"
+			cost input=0.80 output=4.00 cache-read=0 cache-write=0
+			limits context=131072 max-tokens=16384
+			thinking-mode "effort"
+			thinking-format "openai"
+			reasoning-disable-mode "none-effort"
+			thinking-efforts "low" "medium" "high"
+			thinking-effort-map {
+				low "low"
+				medium "medium"
+				high "high"
+			}
 		}
 	}
 }

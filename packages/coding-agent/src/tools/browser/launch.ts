@@ -762,8 +762,6 @@ export function buildHeadlessLaunchArgs(
 		? { width: viewport.width, height: viewport.height + BROWSER_CHROME_HEIGHT }
 		: viewport;
 	const launchArgs = [
-		"--no-sandbox",
-		"--disable-setuid-sandbox",
 		DISABLE_AUTOMATION_CONTROLLED_ARG,
 		"--allow-file-access-from-files",
 		"--hide-scrollbars",

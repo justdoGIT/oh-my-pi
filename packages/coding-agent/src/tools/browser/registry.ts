@@ -39,6 +39,7 @@ import { TernSocketClient } from "./tern/wire";
 import type { UnitLease } from "./unit-lease";
 import { WebKitHost } from "./webkit/host";
 import type { WebKitKind } from "./webkit/kind";
+import { launchLightpanda, stopLightpanda, type LightpandaKind } from "./lightpanda";
 
 export type PuppeteerBrowserKind =
 	| {
@@ -49,7 +50,8 @@ export type PuppeteerBrowserKind =
 	  }
 	| { kind: "spawned"; path: string; args?: string[] }
 	| { kind: "connected"; cdpUrl: string }
-	| RelayKind;
+	| RelayKind
+	| LightpandaKind;
 
 export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind;
 
@@ -231,6 +233,8 @@ export function browserKey(kind: BrowserKind): string {
 			return `tern:${kind.socketPath}:${kind.pane}`;
 		case "webkit":
 			return `webkit:${kind.path}`;
+		case "lightpanda":
+			return `lightpanda:${kind.path}`;
 	}
 }
 
@@ -281,7 +285,8 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 			if (pendingOpens.get(key) === entry) pendingOpens.delete(key);
 			settled.resolve();
 		};
-		if (kind.kind !== "spawned") opts.signal?.addEventListener("abort", clearEntry, { once: true });
+		if (kind.kind !== "spawned" && kind.kind !== "lightpanda")
+			opts.signal?.addEventListener("abort", clearEntry, { once: true });
 		pendingOpens.set(key, entry);
 		let handle: BrowserHandle;
 		try {
