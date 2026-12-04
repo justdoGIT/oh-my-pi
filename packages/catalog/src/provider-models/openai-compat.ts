@@ -1315,13 +1315,30 @@ export function groqModelManagerOptions(config?: GroqModelManagerConfig): ModelM
 		providerId: "groq",
 		dynamicModelsAuthoritative: true,
 		alwaysRefetchDynamicModels: true,
+		modelsDev: {
+			fetch: () => fetchRevalidatedWellKnownModelsWithTimeout(config?.fetch),
+			map: (payload, _providerId) => {
+				if (!isRecord(payload)) return [];
+				return mapModelsDevToModels(payload, [
+					openAiCompletionsDescriptor("groq", "groq", "https://api.groq.com/openai/v1"),
+				])
+					.filter(model => model.provider === "groq")
+					.filter(model => !DEPRECATED_GROQ_MODEL_IDS.has(model.id))
+					.map(model => ({
+						...model,
+						api: "openai-completions" as const,
+						baseUrl,
+					})) as ModelSpec<"openai-completions">[];
+			},
+			additiveOnly: true,
+		},
 		fetchDynamicModels: () =>
 			fetchOpenAICompatibleModels({
 				api: "openai-completions",
 				provider: "groq",
 				baseUrl,
 				apiKey,
-			filterModel: (entry, model) => !DEPRECATED_GROQ_MODEL_IDS.has(String(entry.id)),
+				filterModel: (entry, _model) => !DEPRECATED_GROQ_MODEL_IDS.has(String(entry.id)),
 				mapModel: (entry, defaults) => mapWithBundledReference(entry, defaults, references.get(defaults.id)),
 				fetch: config?.fetch,
 			}),
