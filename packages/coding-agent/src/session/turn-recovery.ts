@@ -23,7 +23,6 @@ import { calculateRateLimitBackoffMs, isBillingCapUsageLimit, parseRateLimitReas
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { shouldDropTruncatedThinkingOnlyAssistant } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
-import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import { fallbackCreditTargets } from "@oh-my-pi/pi-catalog/compat/fallback-credit";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { isFireworksFastModelId, toFireworksBaseModelId } from "@oh-my-pi/pi-catalog/fireworks-model-id";
@@ -487,7 +486,7 @@ export class TurnRecovery {
 	 * with how the previous one was routed.
 	 */
 	#fallbackRoutedFor: string | undefined;
-	/**
+/**
 	 * Session whose requests leave other models' reasoning out instead of
 	 * replaying it as text, after a `reasoning_extraction` refusal of a request
 	 * that carried it. Anchored like {@link #fallbackRoutedFor}.
@@ -617,9 +616,6 @@ export class TurnRecovery {
 		if (this.#fallbackRoutedFor === previousSessionId) {
 			this.#fallbackRoutedFor = sessionId;
 		}
-		if (this.#demotedReasoningOmittedFor === previousSessionId) {
-			this.#demotedReasoningOmittedFor = sessionId;
-		}
 	}
 
 	/** Resets per-prompt recovery counters and terminal-stop acceptance. */
@@ -657,7 +653,7 @@ export class TurnRecovery {
 	 * recorded on the branch it resumed), and `model`'s classifier refuses
 	 * reasoning replayed as text, per the catalog or because it refused it.
 	 */
-	omitsDemotedReasoning(model: Model): boolean {
+omitsDemotedReasoning(model: Model): boolean {
 		const sessionManager = this.#host.sessionManager;
 		const sessionId = sessionManager.getSessionId();
 		if (this.#demotedReasoningRestoredFor !== sessionId) {
@@ -3244,7 +3240,7 @@ export class TurnRecovery {
 			return maxDelayMs > 0 && waitMs > maxDelayMs && !waitForUsageReset;
 		};
 
-		// A `reasoning_extraction` refusal of a request that replayed other models'
+// A `reasoning_extraction` refusal of a request that replayed other models'
 		// reasoning as text: resend it once on this model without that reasoning,
 		// and leave it out for the rest of the session, before walking the chain.
 		// A refusal of a request that carried none would only be refused again.
@@ -3416,7 +3412,7 @@ export class TurnRecovery {
 				this.#genericAbortStreak = 0;
 			}
 		}
-		if (
+if (
 			(classifierRefusal || accountPolicyDenial) &&
 			!switchedCredential &&
 			!switchedModel &&

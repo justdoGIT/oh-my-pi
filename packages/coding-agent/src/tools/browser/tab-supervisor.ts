@@ -2631,7 +2631,7 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 	const safeDir = getPuppeteerDir();
 	const uploadDir = newUploadStagingDir();
 	const browserWSEndpoint = browser.wsEndpoint;
-	if (browser.kind.kind === "headless") {
+	if (browser.kind.kind === "headless" || browser.kind.kind === "lightpanda") {
 		return {
 			mode: "headless",
 			browserWSEndpoint,
@@ -2639,7 +2639,7 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 			uploadDir,
 			// Visible launches still need an OMP-owned page, stealth setup, and
 			// independent lifecycle; only their fixed device emulation is disabled.
-			emulateViewport: browser.kind.headless,
+			emulateViewport: browser.kind.kind === "headless" ? browser.kind.headless : true,
 			frontTab: frontTabSource(browser.kind),
 			browserPid: browser.pid,
 			viewport: opts.viewport,
@@ -2649,6 +2649,7 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 			downloadsPath: opts.downloadsPath,
 			userAgent: opts.userAgent,
 			insecure: opts.insecure,
+			browserKind: browser.kind.kind === "lightpanda" ? "lightpanda" : undefined,
 		};
 	}
 

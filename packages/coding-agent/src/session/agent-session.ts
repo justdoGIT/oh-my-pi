@@ -1290,19 +1290,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#runStateListeners = new Set<(state: "running" | "idle") => void>();
 	/** Epoch ms the current run went `running`; undefined while idle. */
 	#runStartedAt: number | undefined;
-	/** Bumped at every `agent_start`; lets a late loop end tell it was overtaken by a newer loop. */
+	/** Bumped at every `agent_start`; lets a late settle tell it was overtaken by a newer run. */
 	#runEpoch = 0;
-	/** The last core `agent_end` handed to {@link #endLoop}; a failed maintenance pass ends any other. */
+	/** {@link #runEpoch} each `agent_end` was dispatched under; read by {@link #settleAgentEnd}. */
+	#agentEndRunEpochs = new WeakMap<AgentEndEvent, number>();
+	/** The last `agent_end` that {@link #settleAgentEnd} published; a failed maintenance pass settles any other. */
 	#settledAgentEnd: AgentEndEvent | undefined;
-	/** A run is open: from its first `agent_start` until its `agent_end` (see {@link isRunActive}). */
-	#runActive = false;
-	/** The open run's latest loop end; undefined while that loop is live or still routing. */
-	#loopEnd: LoopEnd | undefined;
-	/** Settles when the open run ends or is abandoned; see {@link waitForRunEnd}. */
-	#runEnded: PromiseWithResolvers<void> | undefined;
-	#runCheckScheduled = false;
-	/** In-flight settle-callback flushes; the stranded-message drain after each may still start a loop. */
-	#settleCallbackFlushes = 0;
+	#allowAcpAgentInitiatedTurns = false;
 	#commandMetadataChangedListeners: CommandMetadataChangedListener[] = [];
 	#sessionChangeCallbacks = new Set<() => void>();
 	#observedSessionId: string | undefined;
@@ -2967,12 +2961,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Side requests over this history (native compaction, handoff) send it as
 		// the live turns do: once this session leaves other models' reasoning out,
 		// so do they.
-		this.#sideStreamFn = (model, context, options) =>
-			sideStreamFn(
-				model,
-				context,
-				this.#recovery.omitsDemotedReasoning(model) ? { ...options, omitDemotedReasoning: true } : options,
-			);
+		this.#sideStreamFn = (model, context, options) => sideStreamFn(model, context, options);
 		this.#onPayload = config.onPayload;
 		this.rawSseDebugBuffer = config.rawSseDebugBuffer ?? new RawSseDebugBuffer();
 		// Avoid wrapping in an `async` closure when no user callback is configured: the
@@ -4295,11 +4284,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#wakeSources();
 	}
 
-	#wakeSources(): WakeSources | undefined {
+#wakeSources(): WakeSources | undefined {
 		if (this.#agentInitiatedTurnsSuppressed()) return undefined;
 		const jobs = new Set<string>();
+	}
 		const manager = this.#asyncJobManager;
-		if (manager) {
+if (manager) {
 			const ownerFilter = this.#agentId ? { ownerId: this.#agentId } : undefined;
 			for (const job of manager.getRunningJobs(ownerFilter)) {
 				if (!manager.isDeliverySuppressed(job.id)) jobs.add(job.id);
@@ -4405,6 +4395,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#runActive;
 	}
 
+	/** True while owner-scoped async work can still re-wake this session's run. */
+	hasPendingAsyncWork(): boolean {
+		return this.#hasPendingAsyncWake();
+	}
+
 	/**
 	 * Wait until no run is active: the open run ended (or a transition abandoned it)
 	 * and no follow-up started another. Resolves at once when none is, and on dispose.
@@ -4424,7 +4419,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	hasQueuedSteering(): boolean {
 		return this.#preparingSteers.size > 0 || this.agent.peekSteeringQueue().length > 0;
 	}
-
 	/** True while a submission has been admitted but has not yet started a turn, queued, or bailed. */
 	get hasAdmittedSubmission(): boolean {
 		return this.#admittedSubmissionCount > 0;
@@ -18505,10 +18499,5 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	consumeActiveFallbackCreditRedemption(targetModel?: Model): AnthropicFallbackCreditHandle | undefined {
 		return this.#recovery.consumeActiveFallbackCreditRedemption(targetModel);
-	}
-
-	/** Whether requests to `model` leave other models' reasoning out of their input. */
-	omitsDemotedReasoning(model: Model): boolean {
-		return this.#recovery.omitsDemotedReasoning(model);
 	}
 }

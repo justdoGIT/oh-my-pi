@@ -2158,7 +2158,7 @@ describe("AgentSession retry fallback", () => {
 			demotedReasoningBlocks,
 		});
 
-		it.each([
+it.each([
 			{
 				name: "retries once on the same model without the reasoning, before the fallback chain, and keeps it out",
 				refusals: [2],
@@ -2189,6 +2189,81 @@ describe("AgentSession retry fallback", () => {
 					omits.push(`${sel(model)} omit=${run.session.omitsDemotedReasoning(model)}`);
 					if (sel(model) === MINI) return { content: ["GPT answer"] };
 					return attempt < refusals.length ? reasoningRefusal(refusals[attempt]) : { content: ["Claude answer"] };
+				},
+			});
+
+			for (let index = 0; index < prompts; index++) await turn(run.session, `Prompt ${index}`);
+
+			expect(omits).toEqual([...requests]);
+			expect(lastAssistant(run.session).content).toEqual([{ type: "text", text: answer }]);
+		});
+
+		it("recovers a gateway Claude id the catalog does not recognize, and only for that model (#21172)", async () => {
+			// A gateway alias for Claude the taxonomy cannot place: no catalog identity, same classifier.
+			const gatewayClaude = buildModel({
+				id: "corp-frontier-large",
+				name: "Claude Opus 5.5",
+				api: "anthropic-messages",
+				provider: "corp-gateway",
+				baseUrl: "http://localhost:4000",
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				maxTokens: 8192,
+				contextWindow: 200_000,
+				reasoning: true,
+			});
+			vi.spyOn(h.registry, "getApiKey").mockResolvedValue("sk-test");
+			const omits: string[] = [];
+			const run: FallbackRun = h.fallback({
+				model: gatewayClaude,
+				respond: (model, { attempt }) => {
+					omits.push(`${sel(model)} omit=${run.session.omitsDemotedReasoning(model)}`);
+					return attempt === 0 ? reasoningRefusal(1) : { content: ["Claude answer"] };
+				},
+			});
+			const gateway = sel(gatewayClaude);
+
+			await turn(run.session, "Prompt");
+			await turn(run.session, "Next prompt");
+
+			expect(omits).toEqual([`${gateway} omit=false`, `${gateway} omit=true`, `${gateway} omit=true`]);
+			expect(lastAssistant(run.session).content).toEqual([{ type: "text", text: "Claude answer" }]);
+			// A model that neither refused nor runs the classifier keeps getting the reasoning.
+			expect(run.session.omitsDemotedReasoning(bundled(MINI))).toBe(false);
+		});
+
+		it("keeps the reasoning out after a restart of a session that recorded the refusal", async () => {
+			const dir = path.join(h.tempDir.path(), "omit-restart");
+			// Keep the transcript registration out of the real custom-session-files registry.
+			setAgentDir(path.join(dir, "agent"));
+			const omits: string[] = [];
+			const first: FallbackRun = h.fallback({
+				chains: [MINI],
+				settings: { "retry.maxRetries": 1 },
+				respond: (model, { attempt }) => {
+					omits.push(`${sel(model)} omit=${first.session.omitsDemotedReasoning(model)}`);
+					return attempt === 0 ? reasoningRefusal(2) : { content: ["Claude answer"] };
+				},
+				session: { sessionManager: SessionManager.create(dir, dir) },
+			});
+			await turn(first.session, "Prompt before restart");
+			await first.sessionManager.flush();
+
+			// A new process: fresh recovery state over the same transcript.
+			const resumed = await SessionManager.open(first.sessionManager.getSessionFile()!, dir);
+			const second: FallbackRun = h.fallback({
+				chains: [MINI],
+				respond: model => {
+					omits.push(`${sel(model)} omit=${second.session.omitsDemotedReasoning(model)}`);
+					return { content: ["Claude answer"] };
+				},
+				session: { sessionManager: resumed },
+			});
+			await turn(second.session, "Prompt after restart");
+
+			expect(omits).toEqual([`${SONNET} omit=false`, `${SONNET} omit=true`, `${SONNET} omit=true`]);
+		});
+	});
 				},
 			});
 

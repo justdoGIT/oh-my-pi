@@ -317,19 +317,19 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 		? restoredCache.models.filter(model => !restoredCache.unresolvedModelIds.has(model.id))
 		: restoredCache.models;
 	const cacheDropIds = options.dropCachedModelIdsOnStaticMismatch;
-	// Additive mode is cache identity: a snapshot written while shared-catalog
-	// rows could replace bundled metadata must not match an additive resolver.
-	const policy = { authoritative: dynamicModelsAuthoritative, additive: additiveStatic };
-	const staticCatalogFingerprint =
-		bundledHash === undefined
-			? fingerprintStaticModels(cacheStaticModels, policy)
-			: staticFingerprintForHash(bundledHash, policy);
-	// Endpoint-migration policy is cache identity: adding an id must invalidate
-	// matching-static-catalog caches written by the prior resolver.
-	const staticFingerprint =
-		cacheDropIds && cacheDropIds.length > 0
-			? `${staticCatalogFingerprint}:drop:${Bun.hash(cacheDropIds.join("\0")).toString(36)}`
-			: staticCatalogFingerprint;
+// Additive mode is cache identity: a snapshot written while shared-catalog
+// rows could replace bundled metadata must not match an additive resolver.
+const policy = { authoritative: dynamicModelsAuthoritative, additive: additiveStatic };
+const staticCatalogFingerprint =
+	bundledHash === undefined
+		? fingerprintStaticModels(cacheStaticModels, policy)
+		: staticFingerprintForHash(bundledHash, policy);
+// Endpoint-migration policy is cache identity: adding an id must invalidate
+// matching-static-catalog caches written by the prior resolver.
+const staticFingerprint =
+	cacheDropIds && cacheDropIds.length > 0
+		? `${staticCatalogFingerprint}:drop:${Bun.hash(cacheDropIds.join("\0")).toString(36)}`
+		: staticCatalogFingerprint;
 	const cacheFingerprintMatches = cache?.staticFingerprint === staticFingerprint && staticFingerprint.length > 0;
 	const cacheNeedsModelMigration =
 		!cacheFingerprintMatches &&
@@ -732,6 +732,7 @@ const MODEL_CACHE_FINGERPRINT_VERSION = `merge-v5:${VERSION}`;
 export interface StaticFingerprintPolicy {
 	authoritative?: boolean;
 	additive?: boolean;
+	dropCachedModelIdsOnStaticMismatch?: readonly string[];
 }
 
 /** Return the versioned identity, always observing current content for caller-owned models. */
@@ -748,7 +749,7 @@ export function fingerprintStaticModels<TApi extends Api>(
 
 function staticFingerprintForHash(hash: string, policy: StaticFingerprintPolicy): string {
 	const policyKey = `${policy.authoritative ? ":authoritative" : ""}${policy.additive ? ":additive" : ""}`;
-	return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${hash}`;
+return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${hash}`;
 }
 
 function mergeDynamicModel<TApi extends Api>(
