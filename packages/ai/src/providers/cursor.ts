@@ -430,9 +430,15 @@ const warnedCursorKimiK3ReplayMessages = new Set<string>();
  * is not hidden. After the rotated id completes a turn, a later poison of
  * that id is allowed to rotate again.
  */
-const rotatedConversationIds = new Map<string, string>();
-const successfulRotatedConversationIds = new Set<string>();
-const freshRotatedConversationIds = new Set<string>();
+const rotatedConversationIds = new LRUCache<string, string>({
+	max: CURSOR_CONVERSATION_CACHE_MAX,
+});
+const successfulRotatedConversationIds = new LRUCache<string, true>({
+	max: CURSOR_CONVERSATION_CACHE_MAX,
+});
+const freshRotatedConversationIds = new LRUCache<string, true>({
+	max: CURSOR_CONVERSATION_CACHE_MAX,
+});
 
 export interface CursorOptions extends StreamOptions {
 	customSystemPrompt?: string;
@@ -1936,7 +1942,7 @@ function streamCursorWithWireMode(
 			await h2Completion.promise;
 			state.execOrder?.close();
 			if (conversationId && baseConversationId && conversationId !== baseConversationId) {
-				successfulRotatedConversationIds.add(conversationId);
+				successfulRotatedConversationIds.set(conversationId, true);
 				freshRotatedConversationIds.delete(conversationId);
 			}
 			// The transport is done, but a handler decoded from the last chunk may
@@ -6699,7 +6705,7 @@ function assertCursorKimiK3HistoryReplayable(
 		newlyWarnedKeys.push(warningKey);
 	}
 	if (missingThinkingTurns.length === 0) return;
-	for (const key of newlyWarnedKeys) warnedCursorKimiK3ReplayMessages.add(key);
+	for (const key of newlyWarnedKeys) warnedCursorKimiK3ReplayMessages.set(key, true);
 	logger.warn(
 		`Cursor kimi-k3 history contains same-model assistant turn(s) ${missingThinkingTurns.join(", ")} without thinking blocks; replaying those spans without reasoning may make generation less stable`,
 		{ model: targetModelId, assistantTurns: missingThinkingTurns },
