@@ -122,6 +122,8 @@ export type WorkerInitPayload =
 			frontTab?: FrontTabSource;
 			/** Known local browser process, used to reject another app at the same screen frame. */
 			browserPid?: number;
+			/** Browser kind for browser-specific setup (e.g., Lightpanda stealth patches). */
+			browserKind?: "lightpanda";
 	  }
 	| {
 			mode: "attach";
@@ -171,6 +173,13 @@ export type WorkerInitPayload =
 			openedInFront?: boolean;
 			/** Known local browser process, used to reject another app at the same screen frame. */
 			browserPid?: number;
+			/** Browser kind for browser-specific setup (e.g., Lightpanda stealth patches). */
+			browserKind?: "lightpanda";
+			/**
+			 * Whether to apply viewport emulation. Defaults to true for headless mode,
+			 * false for visible launches.
+			 */
+			emulateViewport?: boolean;
 	  };
 
 /** Result of one host tool requested by browser-run JavaScript. */

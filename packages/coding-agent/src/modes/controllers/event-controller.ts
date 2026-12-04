@@ -2491,14 +2491,14 @@ export class EventController {
 		if (this.ctx.viewSession !== session || !this.isAwaitingAsyncWork()) return;
 		this.#showingAsyncWait = true;
 		this.ctx.ensureLoadingAnimation();
-		this.ctx.setWorkingMessage(() => formatAsyncWaitLabel(session.wakeSources));
+		this.ctx.setWorkingMessage(() => formatAsyncWaitLabel(session.getAsyncJobSnapshot()?.running.map(job => job.id) ?? []));
 		this.ctx.ui.requestRender();
 	}
 
 	/** The main run is paused waiting only on outside sources, and the interrupt key would end that wait. */
 	isAwaitingAsyncWork(): boolean {
 		const session = this.ctx.session;
-		return session.isRunActive && !session.isStreaming && session.wakeSources !== undefined;
+		return this.#asyncWaitEnd !== undefined && !session.isStreaming && session.hasPendingAsyncWork();
 	}
 
 	/**

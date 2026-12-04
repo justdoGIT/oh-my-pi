@@ -763,7 +763,7 @@ async function openOnKind(
 			);
 		} catch (error) {
 			await releaseBrowser(browser, {
-				kill: "subprocess" in browser && browser.subprocess !== undefined,
+				kill: "subprocess" in browser && browser.subprocess !== undefined && !params.persist,
 			});
 			throw error;
 		}

@@ -1122,19 +1122,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#runStateListeners = new Set<(state: "running" | "idle") => void>();
 	/** Epoch ms the current run went `running`; undefined while idle. */
 	#runStartedAt: number | undefined;
-	/** Bumped at every `agent_start`; lets a late loop end tell it was overtaken by a newer loop. */
+	/** Bumped at every `agent_start`; lets a late settle tell it was overtaken by a newer run. */
 	#runEpoch = 0;
-	/** The last core `agent_end` handed to {@link #endLoop}; a failed maintenance pass ends any other. */
+	/** {@link #runEpoch} each `agent_end` was dispatched under; read by {@link #settleAgentEnd}. */
+	#agentEndRunEpochs = new WeakMap<AgentEndEvent, number>();
+	/** The last `agent_end` that {@link #settleAgentEnd} published; a failed maintenance pass settles any other. */
 	#settledAgentEnd: AgentEndEvent | undefined;
-	/** A run is open: from its first `agent_start` until its `agent_end` (see {@link isRunActive}). */
-	#runActive = false;
-	/** The open run's latest loop end; undefined while that loop is live or still routing. */
-	#loopEnd: LoopEnd | undefined;
-	/** Settles when the open run ends or is abandoned; see {@link waitForRunEnd}. */
-	#runEnded: PromiseWithResolvers<void> | undefined;
-	#runCheckScheduled = false;
-	/** In-flight settle-callback flushes; the stranded-message drain after each may still start a loop. */
-	#settleCallbackFlushes = 0;
+	#allowAcpAgentInitiatedTurns = false;
 	#commandMetadataChangedListeners: CommandMetadataChangedListener[] = [];
 	#sessionChangeCallbacks = new Set<() => void>();
 	#observedSessionId: string | undefined;
@@ -2492,12 +2486,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Side requests over this history (native compaction, handoff) send it as
 		// the live turns do: once this session leaves other models' reasoning out,
 		// so do they.
-		this.#sideStreamFn = (model, context, options) =>
-			sideStreamFn(
-				model,
-				context,
-				this.#recovery.omitsDemotedReasoning(model) ? { ...options, omitDemotedReasoning: true } : options,
-			);
+		this.#sideStreamFn = (model, context, options) => sideStreamFn(model, context, options);
 		this.#onPayload = config.onPayload;
 		this.rawSseDebugBuffer = config.rawSseDebugBuffer ?? new RawSseDebugBuffer();
 		// Avoid wrapping in an `async` closure when no user callback is configured: the
@@ -3715,46 +3704,31 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#wakeSources();
 	}
 
-	#wakeSources(): WakeSources | undefined {
-		if (this.#clientBridge?.deferAgentInitiatedTurns) return undefined;
-		if (this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt) return undefined;
-		const jobs = new Set<string>();
+	#hasPendingAsyncWake(): boolean {
 		const manager = this.#asyncJobManager;
-		if (manager) {
-			const ownerFilter = this.#agentId ? { ownerId: this.#agentId } : undefined;
-			for (const job of manager.getRunningJobs(ownerFilter)) {
-				if (!manager.isDeliverySuppressed(job.id)) jobs.add(job.id);
-			}
-			for (const jobId of manager.getDeliveryState(ownerFilter).pendingJobIds) jobs.add(jobId);
-		}
-		const agents: string[] = [];
-		const registry = this.#agentRegistry;
-		const agentId = this.#agentId;
-		// A child wakes this run only with a message. Plan mode folds messages into context
-		// without a turn, and a driver holding wakes parks them for a later run of their own.
-		if (registry && agentId && !this.#planModeState?.enabled && this.#ircWakeHolds === 0) {
-			for (const ref of registry.list()) {
-				if (ref.parentId !== agentId || ref.kind !== "sub" || !registry.isRunning(ref)) continue;
-				if (registry.awaits.blocksOn(ref.id, agentId, 0)) continue;
-				agents.push(ref.id);
-			}
-		}
-		// Delivered but not injected yet: the sink queued the async-result follow-up and the
-		// manager no longer reports the job, or a peer message waits for its wake turn. Wakes
-		// parked under a wake hold or pooled contract belong to a later run, not this one:
-		// counting them would hold the run open against the very driver that parked them.
-		const queued =
-			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE) ||
-			this.yieldQueue.hasDeliverable(LAUNCH_COMPLETION_MESSAGE_TYPE) ||
-			this.#irc.hasWakeable() ||
-			this.#ircWakesAwaitingCompaction > 0;
-		if (jobs.size === 0 && agents.length === 0 && !queued) return undefined;
-		return { jobs: [...jobs], agents, queued };
+		if (!manager) return false;
+		const ownerFilter = this.#agentId ? { ownerId: this.#agentId } : undefined;
+		return (
+			manager.getRunningJobs(ownerFilter).some(job => !manager.isDeliverySuppressed(job.id)) ||
+			manager.hasPendingDeliveries(ownerFilter) ||
+			// Delivered but not yet injected: the sink has enqueued the
+			// async-result follow-up on the yield queue, and the manager no
+			// longer reports it. Without this leg a terminal yield in the
+			// (idle-flush delay / step-boundary) handoff window would read as
+			// quiescent and the run driver would drop the queued result. An
+			// entry suppressed after it queued never injects, so it is no wake.
+			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE)
+		);
 	}
 
 	/** A run is open: from its first `agent_start` until its `agent_end`, paused stretches included. */
 	get isRunActive(): boolean {
 		return this.#runActive;
+	}
+
+	/** True while owner-scoped async work can still re-wake this session's run. */
+	hasPendingAsyncWork(): boolean {
+		return this.#hasPendingAsyncWake();
 	}
 
 	/**
@@ -3768,7 +3742,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			await this.waitForIdle();
 		}
 	}
-
 	/** True while a submission has been admitted but has not yet started a turn, queued, or bailed. */
 	get hasAdmittedSubmission(): boolean {
 		return this.#admittedSubmissionCount > 0;
@@ -16637,10 +16610,5 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	consumeActiveFallbackCreditRedemption(targetModel?: Model): AnthropicFallbackCreditHandle | undefined {
 		return this.#recovery.consumeActiveFallbackCreditRedemption(targetModel);
-	}
-
-	/** Whether requests to `model` leave other models' reasoning out of their input. */
-	omitsDemotedReasoning(model: Model): boolean {
-		return this.#recovery.omitsDemotedReasoning(model);
 	}
 }

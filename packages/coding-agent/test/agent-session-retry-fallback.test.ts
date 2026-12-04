@@ -4895,7 +4895,7 @@ describe("AgentSession retry fallback", () => {
 				getApiKey: model => `${model.provider}-test-key`,
 				initialState: { model: primaryModel, systemPrompt: ["Test"], tools: [], messages: [] },
 				streamFn: (model, context, options) => {
-					requests.push(`${model.provider}/${model.id} omit=${session?.omitsDemotedReasoning(model)}`);
+					requests.push(`${model.provider}/${model.id}`);
 					const primary = model.provider === primaryModel.provider && model.id === primaryModel.id;
 					mock.push(
 						primary ? (primaryResponses.shift() ?? { content: ["Claude answer"] }) : { content: ["GPT answer"] },

@@ -467,7 +467,7 @@ export class AgentRegistry implements AgentRegistryApi {
 	 */
 	isRunning(ref: AgentRef): boolean {
 		if (ref.status !== "running") return false;
-		return ref.session?.runStartedAt !== undefined;
+		return ref.session?.isStreaming === true;
 	}
 
 	/** Mirror a session's authoritative run-state notifications into its owned registry ref. */

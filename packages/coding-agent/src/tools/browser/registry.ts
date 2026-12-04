@@ -191,8 +191,7 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 			if (pendingOpens.get(key) === entry) pendingOpens.delete(key);
 			settled.resolve();
 		};
-		if (kind.kind !== "spawned" && kind.kind !== "lightpanda")
-			opts.signal?.addEventListener("abort", clearEntry, { once: true });
+		if (kind.kind !== "spawned") opts.signal?.addEventListener("abort", clearEntry, { once: true });
 		pendingOpens.set(key, entry);
 		let handle: BrowserHandle;
 		try {

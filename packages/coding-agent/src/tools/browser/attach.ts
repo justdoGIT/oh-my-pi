@@ -163,7 +163,12 @@ export function probeCdpResponse(
 }
 
 /** Poll `${cdpUrl}/json/version` until it responds with 200, with abort + timeout support. */
-export async function waitForCdp(cdpUrl: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+export async function waitForCdp(
+	cdpUrl: string,
+	timeoutMs: number,
+	signal?: AbortSignal,
+	options?: { allow404?: boolean },
+): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	const probeUrl = `${cdpUrl.replace(/\/+$/, "")}/json/version`;
 	let lastStatus: number | null = null;
@@ -171,6 +176,7 @@ export async function waitForCdp(cdpUrl: string, timeoutMs: number, signal?: Abo
 		throwIfAborted(signal);
 		const status = await probeCdpStatus(probeUrl, { timeoutMs: 2000, signal });
 		if (status !== null && status >= 200 && status < 300) return;
+		if (options?.allow404 && status === 404) return;
 		lastStatus = status;
 		await Bun.sleep(150);
 	}

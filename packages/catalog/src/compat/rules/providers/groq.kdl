@@ -29,21 +29,9 @@ provider "groq" {
 			high "high"
 		}
 	}
-	// Current production models (2026-12-04); seed ensures availability when unauthenticated.
-	// Discovery runs unauthenticated but Groq's /v1/models requires a key, so the seed is primary.
-	seed api="openai-completions" base-url="https://api.groq.com/openai/v1" bundle="always" {
-		model "llama-3.1-8b-instant" name="Llama 3.1 8B Instant" {
-			reasoning #false
-			input "text"
-			cost input=0.05 output=0.08 cache-read=0 cache-write=0
-			limits context=131072 max-tokens=131072
-		}
-		model "llama-3.3-70b-versatile" name="Llama 3.3 70B Versatile" {
-			reasoning #false
-			input "text"
-			cost input=0.59 output=0.79 cache-read=0 cache-write=0
-			limits context=131072 max-tokens=32768
-		}
+// Current production models (2026-12-04); seed ensures availability when unauthenticated.
+// Discovery runs unauthenticated but Groq's /v1/models requires a key, so the seed is primary.
+	seed api="openai-completions" base-url="https://api.groq.com/openai/v1" bundle="always" precedence="seed" {
 		model "openai/gpt-oss-120b" name="GPT-OSS 120B" {
 			reasoning #true
 			input "text"
@@ -51,6 +39,13 @@ provider "groq" {
 			limits context=131072 max-tokens=65536
 			thinking-mode "effort"
 			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+			thinking-effort-map {
+				minimal "minimal"
+				low "low"
+				medium "medium"
+				high "high"
+				xhigh "xhigh"
+			}
 		}
 		model "openai/gpt-oss-20b" name="GPT-OSS 20B" {
 			reasoning #true
@@ -59,6 +54,13 @@ provider "groq" {
 			limits context=131072 max-tokens=65536
 			thinking-mode "effort"
 			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+			thinking-effort-map {
+				minimal "minimal"
+				low "low"
+				medium "medium"
+				high "high"
+				xhigh "xhigh"
+			}
 		}
 		model "openai/gpt-oss-safeguard-20b" name="GPT-OSS Safeguard 20B" {
 			reasoning #true
@@ -67,6 +69,13 @@ provider "groq" {
 			limits context=131072 max-tokens=65536
 			thinking-mode "effort"
 			thinking-efforts "minimal" "low" "medium" "high" "xhigh"
+			thinking-effort-map {
+				minimal "minimal"
+				low "low"
+				medium "medium"
+				high "high"
+				xhigh "xhigh"
+			}
 		}
 		model "qwen/qwen3.8-27b" name="Qwen 3.8 27B" {
 			reasoning #true

@@ -442,6 +442,7 @@ impl StateStore for MemStore {
 
 	fn put_blob(&mut self, slot: BlobSlot, bytes: &[u8]) -> Result<(), StoreError> {
 		self.blobs.insert(slot, bytes.to_vec());
+		self.epoch += 1;
 		Ok(())
 	}
 

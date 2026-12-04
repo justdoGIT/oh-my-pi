@@ -4,7 +4,15 @@ import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 import type { Browser } from "puppeteer-core";
 import { ToolAbortError } from "../tool-errors";
 import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "./attach";
-import { BROWSER_PROTOCOL_TIMEOUT_MS, connectPuppeteer, DEFAULT_VIEWPORT, loadPuppeteer } from "./launch";
+import {
+	BROWSER_PROTOCOL_TIMEOUT_MS,
+	connectPuppeteer,
+	DEFAULT_VIEWPORT,
+	loadPuppeteer,
+	applyStealthPatches,
+} from "./launch";
+import type { CDPSession } from "puppeteer-core";
+import type { UserAgentOverride } from "./launch";
 
 export interface LightpandaKind {
 	kind: "lightpanda";
@@ -82,7 +90,7 @@ export async function launchLightpanda(
 	subprocess.unref();
 	try {
 		await Promise.race([
-			waitForCdp(cdpUrl, 30_000, options.signal),
+			waitForCdp(cdpUrl, 30_000, options.signal, { allow404: true }),
 			subprocess.exited.then(code => {
 				throw new LightpandaUnavailableError(`Lightpanda exited before CDP became ready (exit ${code}).`);
 			}),
@@ -93,6 +101,19 @@ export async function launchLightpanda(
 			defaultViewport: options.viewport ?? DEFAULT_VIEWPORT,
 			protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 		});
+		// Apply stealth patches and UA override like Chromium does
+		const stealthState = { browserSession: null as CDPSession | null, override: null as UserAgentOverride | null };
+		const pages = await browser.pages();
+		const page = pages[0] ?? (await browser.newPage());
+		await applyStealthPatches(browser, page, stealthState);
+		// Enable CDP auto-attach for target tracking (frames, workers)
+		if (stealthState.browserSession) {
+			await stealthState.browserSession.send("Target.setAutoAttach", {
+				autoAttach: true,
+				waitForDebuggerOnStart: false,
+				flatten: true,
+			});
+		}
 		return { browser, wsEndpoint: browser.wsEndpoint(), cdpUrl, pid: subprocess.pid, subprocess };
 	} catch (error) {
 		await stopLightpanda(subprocess).catch(stopError => {
@@ -119,6 +140,19 @@ function lightpandaEnvironment(): Record<string, string> {
 	for (const key of ["HOME", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"]) {
 		const value = process.env[key];
 		if (value !== undefined) env[key] = value;
+	}
+	// Strip proxy settings to prevent Lightpanda from routing CDP traffic through a proxy
+	for (const key of [
+		"HTTP_PROXY",
+		"HTTPS_PROXY",
+		"NO_PROXY",
+		"ALL_PROXY",
+		"http_proxy",
+		"https_proxy",
+		"no_proxy",
+		"all_proxy",
+	]) {
+		delete env[key];
 	}
 	env.LIGHTPANDA_DISABLE_TELEMETRY = "true";
 	return env;

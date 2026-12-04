@@ -280,18 +280,11 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 		staticNames: options.keepStaticNames ? new Map(staticModels.map(model => [model.id, model.name])) : undefined,
 	};
 	const cacheDropIds = options.dropCachedModelIdsOnStaticMismatch;
-	// Additive mode is cache identity: a snapshot written while shared-catalog
-	// rows could replace bundled metadata must not match an additive resolver.
-	const staticCatalogFingerprint = fingerprintStaticModels(staticModels, {
+	const staticFingerprint = fingerprintStaticModels(staticModels, {
 		authoritative: dynamicModelsAuthoritative,
 		additive: modelsDevAdditiveStaticModelIds !== undefined,
+		dropCachedModelIdsOnStaticMismatch: cacheDropIds,
 	});
-	// Endpoint-migration policy is cache identity: adding an id must invalidate
-	// matching-static-catalog caches written by the prior resolver.
-	const staticFingerprint =
-		cacheDropIds && cacheDropIds.length > 0
-			? `${staticCatalogFingerprint}:drop:${Bun.hash(cacheDropIds.join("\0")).toString(36)}`
-			: staticCatalogFingerprint;
 	const cacheFingerprintMatches = cache?.staticFingerprint === staticFingerprint && staticFingerprint.length > 0;
 	// A matching cache was written against this static catalog under the same
 	// additive policy, so its same-id rows are live discovery merged over the
@@ -678,6 +671,7 @@ const MODEL_CACHE_FINGERPRINT_VERSION = `merge-v5:${VERSION}`;
 export interface StaticFingerprintPolicy {
 	authoritative?: boolean;
 	additive?: boolean;
+	dropCachedModelIdsOnStaticMismatch?: readonly string[];
 }
 
 /**
@@ -690,8 +684,14 @@ export function fingerprintStaticModels<TApi extends Api>(
 	policy: StaticFingerprintPolicy = {},
 ): string {
 	const policyKey = `${policy.authoritative ? ":authoritative" : ""}${policy.additive ? ":additive" : ""}`;
-	if (models.length === 0) return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:empty`;
-	return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${Bun.hash(JSON.stringify(models)).toString(36)}`;
+	const fingerprint =
+		models.length === 0
+			? `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:empty`
+			: `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${Bun.hash(JSON.stringify(models)).toString(36)}`;
+	const dropCachedModelIds = policy.dropCachedModelIdsOnStaticMismatch;
+	return dropCachedModelIds?.length
+		? `${fingerprint}:drop:${Bun.hash(dropCachedModelIds.join("\0")).toString(36)}`
+		: fingerprint;
 }
 
 function mergeDynamicModel<TApi extends Api>(

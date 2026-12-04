@@ -2194,7 +2194,7 @@ export class WorkerCore {
 					);
 				}
 				this.#observeDialogs();
-				if (payload.mode === "headless") {
+				if (payload.mode === "headless" || payload.browserKind === "lightpanda") {
 					await applyStealthPatches(this.#browser, this.#page, { browserSession: null, override: null });
 					if (payload.emulateViewport !== false) await applyViewport(this.#page, payload.viewport);
 				}
