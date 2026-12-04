@@ -1283,11 +1283,50 @@ export interface GroqModelManagerConfig {
 	fetch?: FetchImpl;
 }
 
-export function groqModelManagerOptions(config?: GroqModelManagerConfig): ModelManagerOptions<"openai-completions"> {
-	return createSimpleOpenAICompletionsOptions("groq", "https://api.groq.com/openai/v1", config);
-}
+const DEPRECATED_GROQ_MODEL_IDS = new Set<string>([
+	"allam-2-7b",
+	"canopylabs/orpheus-arabic-saudi",
+	"canopylabs/orpheus-v1-english",
+	"deepseek-r1-distill-llama-70b",
+	"gemma2-9b-it",
+	"groq/compound",
+	"groq/compound-mini",
+	"llama3-70b-8192",
+	"llama3-8b-8192",
+	"meta-llama/llama-4-maverick-17b-128e-instruct",
+	"meta-llama/llama-4-scout-17b-16e-instruct",
+	"meta-llama/llama-prompt-guard-2-22m",
+	"meta-llama/llama-prompt-guard-2-86m",
+	"mistral-saba-24b",
+	"moonshotai/kimi-k2-instruct",
+	"moonshotai/kimi-k2-instruct-0905",
+	"qwen-qwq-32b",
+	"qwen/qwen3-32b",
+	"qwen/qwen3.6-27b",
+	"whisper-large-v3",
+	"whisper-large-v3-turbo",
+]);
 
-// ---------------------------------------------------------------------------
+export function groqModelManagerOptions(config?: GroqModelManagerConfig): ModelManagerOptions<"openai-completions"> {
+	const apiKey = config?.apiKey;
+	const baseUrl = config?.baseUrl ?? "https://api.groq.com/openai/v1";
+	const references = createBundledReferenceMap<"openai-completions">("groq");
+	return {
+		providerId: "groq",
+		dynamicModelsAuthoritative: true,
+		alwaysRefetchDynamicModels: true,
+		fetchDynamicModels: () =>
+			fetchOpenAICompatibleModels({
+				api: "openai-completions",
+				provider: "groq",
+				baseUrl,
+				apiKey,
+			filterModel: (entry, model) => !DEPRECATED_GROQ_MODEL_IDS.has(String(entry.id)),
+				mapModel: (entry, defaults) => mapWithBundledReference(entry, defaults, references.get(defaults.id)),
+				fetch: config?.fetch,
+			}),
+	};
+}
 // 3. Cerebras
 // ---------------------------------------------------------------------------
 

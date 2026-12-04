@@ -2242,6 +2242,8 @@ export function frontTabSource(kind: PuppeteerBrowserKind): FrontTabSource | und
 	switch (kind.kind) {
 		case "headless":
 			return kind.headless ? undefined : "chrome";
+		case "lightpanda":
+			return undefined;
 		case "spawned":
 			return isChromiumBrowserExecutable(kind.path) ? "chrome" : undefined;
 		case "relay":

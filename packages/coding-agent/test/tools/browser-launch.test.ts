@@ -13,6 +13,7 @@ import {
 	resolveSharedBrowserLaunchSpec,
 	stealthIgnoreDefaultArgs,
 	systemChromiumCandidatesForTest,
+	buildHeadlessLaunchArgs,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
 import { readJsonl, TempDir } from "@oh-my-pi/pi-utils";
 import { BrowserPlatform, computeExecutablePath, detectBrowserPlatform } from "@oh-my-pi/pi-utils/browsers";
@@ -43,6 +44,11 @@ function probeEnv(): Record<string, string | undefined> {
 }
 
 const AUTOMATION_FLAG = "--enable-automation";
+it("keeps the Chromium sandbox enabled for managed browser processes", () => {
+	const args = buildHeadlessLaunchArgs({ width: 800, height: 600 });
+	expect(args).not.toContain("--no-sandbox");
+	expect(args).not.toContain("--disable-setuid-sandbox");
+});
 
 const EDGE_EXECUTABLE_PATHS = [
 	"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",

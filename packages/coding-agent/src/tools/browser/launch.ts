@@ -648,16 +648,14 @@ export interface LaunchHeadlessResult {
 
 /**
  * Base Chromium argv shared by process-local puppeteer launches and the
- * broker-owned shared browser: sandbox/stealth flags, window size, and
- * PUPPETEER_PROXY* env-derived proxy flags.
+ * broker-owned shared browser: automation flags, window size, and
+ * PUPPETEER_PROXY* env-derived proxy flags. Chromium's sandbox remains enabled.
  */
 export function buildHeadlessLaunchArgs(
 	viewport: { width: number; height: number },
 	features: HeadlessLaunchFeatures = {},
 ): string[] {
 	const launchArgs = [
-		"--no-sandbox",
-		"--disable-setuid-sandbox",
 		DISABLE_AUTOMATION_CONTROLLED_ARG,
 		"--allow-file-access-from-files",
 		"--hide-scrollbars",

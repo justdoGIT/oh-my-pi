@@ -48,6 +48,7 @@ describe("resolveRelayKind", () => {
 describe("browser prelude relay guidance", () => {
 	const ENV_KEYS = [
 		"PI_BROWSER_RELAY",
+		"PI_BROWSER_LIGHTPANDA",
 		"PI_BROWSER_TERN",
 		"PI_BROWSER_CMUX",
 		"TERN_PANE_SOCKET",
@@ -59,6 +60,7 @@ describe("browser prelude relay guidance", () => {
 	const savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 	beforeEach(() => {
 		for (const key of ENV_KEYS) delete process.env[key];
+		process.env.PI_BROWSER_LIGHTPANDA = "0";
 	});
 	afterEach(() => {
 		for (const key of ENV_KEYS) {
@@ -121,6 +123,7 @@ describe("browser prelude relay guidance", () => {
 		];
 		for (const { settings, env, kind, says } of cases) {
 			for (const key of ENV_KEYS) delete process.env[key];
+			process.env.PI_BROWSER_LIGHTPANDA = "0";
 			Object.assign(process.env, env);
 			const session = sessionWith({ "browser.relay": true, ...settings });
 			expect(resolveBrowserKind({ action: "open", app: "auto" }, session).kind).toBe(kind);

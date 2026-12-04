@@ -17,6 +17,7 @@ import {
 	releaseBrowser,
 } from "./browser/registry";
 import { chromiumNeedsDownload, ensureChromiumExecutable } from "./browser/launch";
+import { LightpandaUnavailableError, resolveLightpandaKind } from "./browser/lightpanda";
 import { sameAddress } from "./browser/navigation";
 import { resolveInitScriptSources } from "./browser/open-options";
 import { resolveRelayKind } from "./browser/relay/kind";
@@ -109,7 +110,7 @@ const DEFAULT_TAB_NAME = "main";
 const BROWSER_RUN_SCOPE: readonly string[] = ["tab", "page", "browser", "wait", "assert"];
 
 /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
+const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "lightpanda", "chromium", "own", "auto"];
 
 /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -124,7 +125,7 @@ const browserSchema = type({
 	"name?": type("string").describe("tab id (default 'main')"),
 	"url?": type("string").describe("url to open"),
 	"app?": type("string").describe(
-		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (omp's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
+		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'lightpanda' (headless), 'chromium' (managed and sandboxed), 'own' (omp's own browser: Lightpanda when installed, else WebKit or Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
 	),
 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
 	"target?": type("string").describe(
@@ -172,14 +173,15 @@ interface BrowserPreludeDetails {
 
 /**
  * The browser an open drives, by precedence: an explicit `app` (an executable
- * path or CDP URL, or a keyword: `relay`, `tern`, `webkit`, `chromium`, `own`),
- * the relay, `browser.cdpUrl`, Tern (inside a Tern pane; `target` selects it
- * over the `browser.tern` setting to adopt a block; `headed` does not opt out),
- * a cmux surface, then omp's own browser ({@link ownBrowserKind}). `app: "auto"`
- * is that chain without the relay. Tern and cmux are automatic only while no
- * other omp owns the terminal, and none of the user's own surfaces (relay, Tern,
- * cmux) is automatic for a subagent. `app: "tern"` and `app: "webkit"` are explicit:
- * they throw when Tern or omp's WebKit host is unavailable.
+ * path or CDP URL, or a keyword: `relay`, `tern`, `webkit`, `lightpanda`,
+ * `chromium`, `own`), the relay, `browser.cdpUrl`, Tern (inside a Tern pane;
+ * `target` selects it over the `browser.tern` setting to adopt a block;
+ * `headed` does not opt out), a cmux surface, then omp's own browser
+ * ({@link ownBrowserKind}). `app: "auto"` is that chain without the relay. Tern
+ * and cmux are automatic only while no other omp owns the terminal, and none of
+ * the user's own surfaces (relay, Tern, cmux) is automatic for a subagent.
+ * `app: "tern"`, `app: "webkit"` and `app: "lightpanda"` are explicit: they
+ * throw when their backend is unavailable.
  */
 export function resolveBrowserKind(
 	params: BrowserParams,
@@ -229,6 +231,17 @@ export function resolveBrowserKind(
 		}
 		return webkitKind;
 	}
+	if (app === "lightpanda") {
+		if (params.headed)
+			throw new ToolError('app: "lightpanda" is always headless; use app: "chromium" for a visual browser.');
+		const lightpanda = resolveLightpandaKind(env, true);
+		if (!lightpanda) {
+			throw new ToolError(
+				'app: "lightpanda" requires the Lightpanda executable on PATH; install it or use app: "chromium".',
+			);
+		}
+		return lightpanda;
+	}
 	if (app === "chromium") return chromiumKind(params, session);
 	if (app === "own") return ownBrowserKind(params, session, env);
 	// Relay before cdpUrl among settings: enabling the opt-out-by-default relay
@@ -272,13 +285,10 @@ export function resolveBrowserKind(
 }
 
 /**
- * omp's own browser, where an open ends when nothing else takes it: its
- * WebKit host when that backend is on (`browser.webkit`,
- * `PI_BROWSER_WEBKIT`; `app: "chromium"` opts one open out) and its
- * executable is installed (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`,
- * else `~/.o2/lib/abkit/ABHost`), and managed Chromium otherwise and for a
- * visible window (`headed: true`, or `browser.headless` off) where the engine
- * ships no viewer to show one.
+ * omp's own browser, where an open ends when nothing else takes it: Lightpanda
+ * when installed for headless automation, then its WebKit host when enabled and
+ * available, and managed Chromium otherwise or for a visible window the engine
+ * cannot show. A Lightpanda startup failure falls back to managed Chromium.
  */
 function ownBrowserKind(
 	params: BrowserParams,
@@ -286,6 +296,10 @@ function ownBrowserKind(
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
 	const chromium = chromiumKind(params, session);
+	if (chromium.headless) {
+		const lightpanda = resolveLightpandaKind(env);
+		if (lightpanda) return lightpanda;
+	}
 	const webkit = resolveWebKitKind(
 		{
 			settingEnabled: cfgBrowserWebKit.get(session.settings),
@@ -487,6 +501,7 @@ async function openBrowser(
 	const autoTern = resolved.kind === "tern" && params.app !== "tern" && params.target === undefined;
 	const autoWebKit = params.app !== "webkit";
 	const existing = getTab(name);
+	const autoLightpanda = params.app === undefined || params.app === "auto" || params.app === "own";
 	let kind = resolved;
 	if (autoTern && existing && existing.kindTag !== "tern") {
 		kind = existing.browser.kind;
@@ -495,16 +510,28 @@ async function openBrowser(
 		const chromium = chromiumKind(params, session);
 		if (browserKey(existing.browser.kind) === browserKey(chromium)) kind = chromium;
 	}
+	if (resolved.kind === "lightpanda" && autoLightpanda && existing) {
+		// A tab that already fell back keeps its browser on subsequent opens.
+		const chromium = chromiumKind(params, session);
+		if (browserKey(existing.browser.kind) === browserKey(chromium)) kind = chromium;
+	}
 	const startedAt = performance.now();
 	/** Why each browser tried before `kind` could not take the open. */
-	const failures: Array<{ backend: "tern" | "webkit"; reason: string }> =
+	const failures: Array<{ backend: "tern" | "webkit" | "lightpanda"; reason: string }> =
 		webkitDownloadFailure === undefined ? [] : [{ backend: "webkit", reason: webkitDownloadFailure }];
 	for (;;) {
-		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
+		const opened =
+			kind.kind === "webkit"
+				? "omp's WebKit browser"
+				: kind.kind === "lightpanda"
+					? "Lightpanda"
+					: "sandboxed Chromium";
 		const notes = failures.map(failure =>
 			failure.backend === "tern"
 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
-				: `omp's WebKit browser could not start (${failure.reason}); opened Chromium instead. Pass app: "chromium" to skip it, or app: "webkit" to require it.`,
+				: failure.backend === "lightpanda"
+					? `Lightpanda could not start (${failure.reason}); opened ${opened} instead. Pass app: "chromium" for the sandboxed visual backend, or app: "lightpanda" to require it.`
+					: `omp's WebKit browser could not start (${failure.reason}); opened ${opened} instead. Pass app: "chromium" to skip it, or app: "webkit" to require it.`,
 		);
 		const remainingMs = Math.max(1, timeoutMs - (performance.now() - startedAt));
 		try {
@@ -518,11 +545,14 @@ async function openBrowser(
 			} else if (kind.kind === "webkit" && autoWebKit && error instanceof WebKitUnavailableError) {
 				failures.push({ backend: "webkit", reason: error.message });
 				next = chromiumKind(params, session);
+			} else if (kind.kind === "lightpanda" && autoLightpanda && error instanceof LightpandaUnavailableError) {
+				failures.push({ backend: "lightpanda", reason: error.message });
+				next = chromiumKind(params, session);
 			} else {
 				throw error;
 			}
-			// A Tern or WebKit tab under this name whose window or host went away still holds the
-			// name: release that one (and only that one) so the next browser's tab can take it.
+			// A Tern, WebKit or Lightpanda tab whose host went away still holds the name:
+			// release that one (and only that one) so the next browser's tab can take it.
 			if (getTab(name)?.kindTag === kind.kind) {
 				await releaseTab(name, { kill: false, timeoutMs }).catch(() => false);
 			}
@@ -941,6 +971,8 @@ function describeBrowser(tab: TabSession): string {
 	switch (handle.kind.kind) {
 		case "headless":
 			return `headless browser (${handle.kind.headless ? "hidden" : "visible"}${handle.sharedDaemon ? ", shared" : ""})`;
+		case "lightpanda":
+			return "Lightpanda headless browser";
 		case "spawned":
 			return `spawned ${handle.kind.path} (pid ${handle.pid ?? "?"})`;
 		case "connected":
@@ -979,6 +1011,8 @@ function describeKind(kind: BrowserKind): string {
 			return `connected:${kind.cdpUrl}`;
 		case "relay":
 			return `relay:${kind.cdpUrl}`;
+		case "lightpanda":
+			return "Lightpanda headless";
 		case "cmux":
 			return `cmux:${kind.surface ?? "split"}`;
 		case "tern":

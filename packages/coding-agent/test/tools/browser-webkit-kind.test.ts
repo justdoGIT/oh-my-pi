@@ -12,16 +12,24 @@ let engineDir: string;
 let executable: string;
 /** An engine directory without one. */
 let emptyDir: string;
+/** An engine directory holding a Lightpanda executable. */
+let lightpandaDir: string;
+let lightpandaExecutable: string;
 
 beforeAll(async () => {
 	// Real path: the kind names the host by its real path (macOS's tmpdir is a link).
 	root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "webkit-kind-")));
 	engineDir = path.join(root, "engine");
 	emptyDir = path.join(root, "empty");
+	lightpandaDir = path.join(root, "lightpanda");
+	await fs.mkdir(lightpandaDir);
+	lightpandaExecutable = path.join(lightpandaDir, process.platform === "win32" ? "lightpanda.exe" : "lightpanda");
 	executable = path.join(engineDir, "ABHost");
 	await fs.mkdir(emptyDir);
 	await Bun.write(executable, "#!/bin/sh\n");
 	await fs.chmod(executable, 0o755);
+	await Bun.write(lightpandaExecutable, "#!/bin/sh\n");
+	await fs.chmod(lightpandaExecutable, 0o755);
 });
 
 afterAll(async () => {
@@ -37,6 +45,37 @@ function session(settings: Record<string, unknown> = {}): ToolSession {
 		settings: Settings.isolated({ "browser.relay": false, ...settings }),
 	};
 }
+
+describe("resolveBrowserKind with Lightpanda", () => {
+	it("uses Lightpanda for hidden automation and keeps explicit Chromium as the sandboxed visual backend", () => {
+		const env = { PATH: lightpandaDir, PI_BROWSER_WEBKIT_PATH: engineDir };
+		const lightpanda = { kind: "lightpanda", path: lightpandaExecutable } as const;
+		expect(resolveBrowserKind({ action: "open" }, session(), env)).toEqual(lightpanda);
+		expect(resolveBrowserKind({ action: "open", app: "auto" }, session(), env)).toEqual(lightpanda);
+		expect(resolveBrowserKind({ action: "open", app: "own" }, session(), env)).toEqual(lightpanda);
+		expect(resolveBrowserKind({ action: "open", app: "chromium" }, session(), env).kind).toBe("headless");
+		expect(resolveBrowserKind({ action: "open", headed: true }, session(), env)).toMatchObject({
+			kind: "headless",
+			headless: false,
+		});
+		expect(resolveBrowserKind({ action: "open" }, session(), { ...env, PI_BROWSER_LIGHTPANDA: "0" }).kind).toBe(
+			"webkit",
+		);
+		// An explicit request is not disabled by the auto-selection switch.
+		expect(
+			resolveBrowserKind({ action: "open", app: "lightpanda" }, session(), {
+				...env,
+				PI_BROWSER_LIGHTPANDA: "0",
+			}),
+		).toEqual(lightpanda);
+		expect(() => resolveBrowserKind({ action: "open", app: "lightpanda", headed: true }, session(), env)).toThrow(
+			/app: "lightpanda" is always headless/,
+		);
+		expect(() => resolveBrowserKind({ action: "open", app: "lightpanda" }, session(), { PATH: emptyDir })).toThrow(
+			/requires the Lightpanda executable on PATH/,
+		);
+	});
+});
 
 describe("resolveBrowserKind with omp's WebKit host", () => {
 	it("defaults to the WebKit host found through the env override or the path setting", () => {

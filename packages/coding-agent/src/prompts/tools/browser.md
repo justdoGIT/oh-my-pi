@@ -85,20 +85,26 @@ Browser choice:
   2. `browser.cdpUrl`
   3. Tern inside a Tern pane
   4. cmux
-  5. omp's own browser: headless WebKit when installed, downloaded first when no browser is (off with the `browser.webkit` setting or `PI_BROWSER_WEBKIT=0`),
-     else managed Chromium (installs on first use)
+  5. Lightpanda for headless automation when `lightpanda` is on `PATH` (off for automatic selection with `PI_BROWSER_LIGHTPANDA=0`); if it is absent, the existing WebKit-then-Chromium choice applies
+  6. if Lightpanda fails to start, managed Chromium with its sandbox enabled
 - A subagent skips the relay, Tern and cmux: pass `app: "relay"` or `app: "tern"` when the task needs the user's browser or pane.
 - The open result names the browser and any fallback it took.
 - `app` is one string:
-  - `"relay"` (the user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed)
-  - `"own"` (omp's own browser: WebKit when installed, else Chromium; skips the relay, `browser.cdpUrl`, Tern and cmux)
+  - `"relay"` (the user's Chrome), `"tern"`, `"webkit"`, `"lightpanda"` (required headless engine), `"chromium"` (managed, sandboxed)
+  - `"own"` (omp's own browser: Lightpanda when installed, else WebKit or Chromium; skips the relay, `browser.cdpUrl`, Tern and cmux)
   - `"auto"` (the choice above without the relay)
   - a CDP endpoint URL (`http://127.0.0.1:9222`) to attach to
   - or an executable path to launch (Chromium-family browsers use an omp-owned profile unless `argv` supplies `--user-data-dir`)
-- `headed`: visible or hidden tab per open.
-  - A WebKit tab gets its own window where the engine ships a viewer (macOS), and an open of a live WebKit tab shows or hides it at once.
+  - The Lightpanda auto fallback opens sandboxed Chromium; pass `app: "lightpanda"` to require it or `app: "chromium"` for a visual browser.
+  - Lightpanda is always headless; `headed: true` selects the normal visible backend.
   - Elsewhere a visible browser is Chromium.
-- `file:` pages can always read other local files. `insecure` applies per tab.
+  - `file:` pages can always read other local files. `insecure` applies per tab.
+
+Lightpanda (open result: `Lightpanda`):
+
+- Headless, CDP-backed automation. OMP binds the server to `127.0.0.1`, disables its metrics endpoint, and sets `LIGHTPANDA_DISABLE_TELEMETRY=true`.
+- It launches without a Chrome profile and does not access Chrome's saved passwords; use the Chrome relay (`app: "relay"`) only for authorized work in the user's logged-in profile.
+- A page needing a Chromium-rendered visual check should use `app: "chromium"`; it remains sandboxed.
 
 WebKit (open result: `omp's headless WebKit browser`, or `omp's WebKit browser (in a window)` when shown):
 
