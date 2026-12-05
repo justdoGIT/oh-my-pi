@@ -373,7 +373,7 @@ impl ReplacementTemplate {
 			.max()
 			.unwrap_or(0);
 
-		Self { parts, max_group_number: max_group_number.try_into().unwrap() }
+		Self { parts, max_group_number: max_group_number.try_into().expect("regex group number exceeds u32::MAX") }
 	}
 
 	/// Append the replacement for a match, using original bytes from its captures;
@@ -385,7 +385,7 @@ impl ReplacementTemplate {
 				ReplacementPart::Literal(s) => case.append(s.as_bytes(), result),
 				ReplacementPart::WholeMatch => case.append(caps.get(0).unwrap().as_bytes(), result),
 				ReplacementPart::Group(n) => {
-					case.append(caps.get(*n as usize).map_or(&[][..], |m| m.as_bytes()), result);
+case.append(caps.get(*n as usize).map_or(&[][..], |m| m.as_bytes()), result);
 				},
 				ReplacementPart::Case(conversion) => case.set(*conversion),
 				ReplacementPart::Unconverted(ch) => case.append_unconverted(*ch, result),
@@ -1285,11 +1285,11 @@ fn compile_address(
 		'+' => {
 			// GNU reads a missing offset as 0.
 			line.advance();
-			let number = parse_number(lines, line, false)?.unwrap_or(0);
+let number = parse_number(lines, line, false)?.unwrap_or(0);
 			Ok(Address::RelLine(number))
 		},
 		c if c.is_ascii_digit() => {
-			let number = parse_number(lines, line, true)?.unwrap();
+			let number = parse_number(lines, line, true)?.expect("required number parsed");
 			Ok(Address::Line(number))
 		},
 		_ => panic!("invalid context address"),
@@ -1489,7 +1489,7 @@ pub fn compile_replacement(
 					return compilation_error(lines, line, ERR_UNTERMINATED_S);
 				}
 
-				match line.current() {
+match line.current() {
 					// \0 - \9
 					c @ '0'..='9' => {
 						let ref_num = c.to_digit(10).unwrap();
@@ -1758,17 +1758,14 @@ pub fn compile_subst_flags(
 					return compilation_error(lines, line, "multiple number options to `s' command");
 				}
 
-				let mut number = 0usize;
-				while !line.eol() && line.current().is_ascii_digit() {
-					number = number
-						.checked_mul(10)
-						.and_then(|n| n.checked_add(line.current().to_digit(10).unwrap() as usize))
-						.ok_or_else(|| {
-							compilation_error::<()>(lines, line, "overflow in numeric substitute flag")
-								.unwrap_err()
-						})?;
-					line.advance();
-				}
+			let mut number = 0usize;
+			while !line.eol() && line.current().is_ascii_digit() {
+				number = number
+					.checked_mul(10)
+					.and_then(|n| n.checked_add(line.current().to_digit(10).expect("digit character has valid digit value") as usize))
+					.ok_or_else(|| SedError::new(1, format!("{}:{}:{}: error: overflow in numeric substitute flag", lines.get_input_name(), lines.get_line_number(), line.get_pos() + 1)))?;
+				line.advance();
+			}
 
 				subst.occurrence = number;
 				seen_n = true;
