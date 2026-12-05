@@ -280,18 +280,11 @@ export async function resolveProviderModels<TApi extends Api = Api, TModelsDevPa
 		staticNames: options.keepStaticNames ? new Map(staticModels.map(model => [model.id, model.name])) : undefined,
 	};
 	const cacheDropIds = options.dropCachedModelIdsOnStaticMismatch;
-	// Additive mode is cache identity: a snapshot written while shared-catalog
-	// rows could replace bundled metadata must not match an additive resolver.
-	const staticCatalogFingerprint = fingerprintStaticModels(staticModels, {
+	const staticFingerprint = fingerprintStaticModels(staticModels, {
 		authoritative: dynamicModelsAuthoritative,
 		additive: modelsDevAdditiveStaticModelIds !== undefined,
+		dropCachedModelIdsOnStaticMismatch: cacheDropIds,
 	});
-	// Endpoint-migration policy is cache identity: adding an id must invalidate
-	// matching-static-catalog caches written by the prior resolver.
-	const staticFingerprint =
-		cacheDropIds && cacheDropIds.length > 0
-			? `${staticCatalogFingerprint}:drop:${Bun.hash(cacheDropIds.join("\0")).toString(36)}`
-			: staticCatalogFingerprint;
 	const cacheFingerprintMatches = cache?.staticFingerprint === staticFingerprint && staticFingerprint.length > 0;
 	// A matching cache was written against this static catalog under the same
 	// additive policy, so its same-id rows are live discovery merged over the
@@ -678,6 +671,7 @@ const MODEL_CACHE_FINGERPRINT_VERSION = `merge-v5:${VERSION}`;
 export interface StaticFingerprintPolicy {
 	authoritative?: boolean;
 	additive?: boolean;
+	dropCachedModelIdsOnStaticMismatch?: readonly string[];
 }
 
 /**
@@ -690,8 +684,14 @@ export function fingerprintStaticModels<TApi extends Api>(
 	policy: StaticFingerprintPolicy = {},
 ): string {
 	const policyKey = `${policy.authoritative ? ":authoritative" : ""}${policy.additive ? ":additive" : ""}`;
-	if (models.length === 0) return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:empty`;
-	return `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${Bun.hash(JSON.stringify(models)).toString(36)}`;
+	const fingerprint =
+		models.length === 0
+			? `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:empty`
+			: `${MODEL_CACHE_FINGERPRINT_VERSION}${policyKey}:${Bun.hash(JSON.stringify(models)).toString(36)}`;
+	const dropCachedModelIds = policy.dropCachedModelIdsOnStaticMismatch;
+	return dropCachedModelIds?.length
+		? `${fingerprint}:drop:${Bun.hash(dropCachedModelIds.join("\0")).toString(36)}`
+		: fingerprint;
 }
 
 function mergeDynamicModel<TApi extends Api>(
@@ -717,7 +717,15 @@ function mergeDynamicModel<TApi extends Api>(
 	// Providers with authoritative reasoning metadata must not regain a
 	// stale bundled dial after explicitly reporting no reasoning. Others
 	// retain the additive fallback for discovery that omits capabilities.
-	const reasoning = authority.reasoning ? dynamicModel.reasoning : existingModel.reasoning || dynamicModel.reasoning;
+	// A provisional ladder's derived `reasoning: true` is missing evidence,
+	// not capability, so it neither overrides nor joins the other side.
+	const liveReasoning = dynamicModel.thinking?.unverified ? undefined : dynamicModel.reasoning;
+	const fallbackReasoning = existingModel.thinking?.unverified ? undefined : existingModel.reasoning;
+	const reasoning = authority.reasoning
+		? (liveReasoning ?? fallbackReasoning)
+		: liveReasoning === true || fallbackReasoning === true
+			? true
+			: (liveReasoning ?? fallbackReasoning);
 	const longContextCost = dynamicModel.cost.longContext ?? existingModel.cost.longContext;
 	const timeBasedCost = dynamicModel.cost.timeBased ?? existingModel.cost.timeBased;
 	const existingHeaders = existingModel.resolveHeaders ?? existingModel.headers;
@@ -746,6 +754,7 @@ function mergeDynamicModel<TApi extends Api>(
 		liveCompat !== undefined &&
 		"trustExplicitThinkingOnly" in liveCompat &&
 		liveCompat.trustExplicitThinkingOnly === true;
+	const thinking = trustsOwnThinking || "thinking" in dynamicModel ? dynamicModel.thinking : existingModel.thinking;
 	return buildModel({
 		...existingModel,
 		...dynamicModel,
@@ -753,7 +762,9 @@ function mergeDynamicModel<TApi extends Api>(
 			authority.staticNames?.get(dynamicModel.id) ??
 			preferDiscoveryName(dynamicModel.name, existingModel.name, dynamicModel.id),
 		reasoning,
-		...(trustsOwnThinking ? { thinking: dynamicModel.thinking } : {}),
+		// `buildModel` re-derives a provisional ladder from the merged evidence;
+		// carried over, it would erase that evidence (see `resolveModelPolicy`).
+		thinking: thinking?.unverified ? undefined : thinking,
 		input: supportsImage ? ["text", "image"] : ["text"],
 		cost: {
 			input: preferDiscoveryCost(dynamicModel.cost.input, existingModel.cost.input, authority.cost),
@@ -858,7 +869,7 @@ const ModelSpecShape = type({
 	provider: "string > 0",
 	// Providers such as Azure resolve the deployment endpoint at request time.
 	baseUrl: "string",
-	reasoning: "boolean",
+	"reasoning?": "boolean | undefined",
 	input: "('text' | 'image')[] > 0",
 	cost: FiniteTokenCost.and({
 		"timeBased?": TimeBasedCostShape.or("undefined"),

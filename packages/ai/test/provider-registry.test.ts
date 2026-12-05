@@ -16,6 +16,7 @@ const ENV_KEYS = [
 	"COREWEAVE_API_KEY",
 	"ZENMUX_API_KEY",
 	"EXA_API_KEY",
+	"GROQ_API_KEY",
 	"XAI_OAUTH_TOKEN",
 	"UMANS_AI_CODING_PLAN_API_KEY",
 	"LLAMA_CPP_API_KEY",
@@ -40,8 +41,10 @@ describe("provider registry auth surface", () => {
 	test("env-key map merges catalog names, registry defs, and legacy keys", () => {
 		Bun.env.ZENMUX_API_KEY = "zenmux-env";
 		Bun.env.EXA_API_KEY = "exa-env";
+		Bun.env.GROQ_API_KEY = "groq-env";
 		// Plain name derived from the catalog table's `envVars`.
 		expect(getEnvApiKey("zenmux")).toBe("zenmux-env");
+		expect(getEnvApiKey("groq")).toBe("groq-env");
 		Bun.env.UMANS_AI_CODING_PLAN_API_KEY = "umans-env";
 		expect(getEnvApiKey("umans")).toBe("umans-env");
 		Bun.env.LLAMA_CPP_API_KEY = "llama-env";
@@ -62,6 +65,7 @@ describe("provider registry auth surface", () => {
 
 	test("login list contains loginable providers and excludes env-only model providers", () => {
 		const ids = getOAuthProviders().map(provider => provider.id);
+		expect(ids).toContain("groq");
 		expect(ids).toContain("zenmux");
 		expect(ids).toContain("kagi");
 		expect(ids).toContain("exa");

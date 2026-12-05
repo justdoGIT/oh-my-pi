@@ -1,3 +1,9 @@
 auth "groq" {
 	name "Groq"
+	login "api-key" {
+		auth-url "https://console.groq.com/keys"
+		instructions "Create or copy an API key from the Groq console"
+		prompt "Paste your Groq API key" placeholder="gsk_..."
+		validate "models-endpoint" label="Groq" url="https://api.groq.com/openai/v1/models"
+	}
 }

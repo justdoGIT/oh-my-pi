@@ -163,7 +163,7 @@ impl ReplacementTemplate {
 			.max()
 			.unwrap_or(0);
 
-		Self { parts, max_group_number: max_group_number.try_into().unwrap() }
+		Self { parts, max_group_number: max_group_number.try_into().expect("regex group number exceeds u32::MAX") }
 	}
 
 	/// Apply the template to the given RE captures.
@@ -193,7 +193,7 @@ impl ReplacementTemplate {
 				},
 
 				ReplacementPart::Group(n) => {
-					let i: usize = (*n).try_into().unwrap();
+					let i: usize = (*n).try_into().expect("regex group number exceeds usize::MAX");
 					result.push_str(caps.get(i)?.map_or_default(|m| m.as_str()));
 				},
 			}
@@ -1057,11 +1057,11 @@ fn compile_address(
 		},
 		'+' => {
 			line.advance();
-			let number = parse_number(lines, line, true)?.unwrap();
+			let number = parse_number(lines, line, true)?.expect("required number parsed");
 			Ok(Address::RelLine(number))
 		},
 		c if c.is_ascii_digit() => {
-			let number = parse_number(lines, line, true)?.unwrap();
+			let number = parse_number(lines, line, true)?.expect("required number parsed");
 			Ok(Address::Line(number))
 		},
 		_ => panic!("invalid context address"),
@@ -1207,7 +1207,7 @@ pub fn compile_replacement(
 					match line.current() {
 						// \0 - \9
 						c @ '0'..='9' => {
-							let ref_num = c.to_digit(10).unwrap();
+							let ref_num = c.to_digit(10).expect("digit character has valid digit value");
 
 							if !literal.is_empty() {
 								parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
@@ -1454,17 +1454,14 @@ pub fn compile_subst_flags(
 					);
 				}
 
-				let mut number = 0usize;
-				while !line.eol() && line.current().is_ascii_digit() {
-					number = number
-						.checked_mul(10)
-						.and_then(|n| n.checked_add(line.current().to_digit(10).unwrap() as usize))
-						.ok_or_else(|| {
-							compilation_error::<()>(lines, line, "overflow in numeric substitute flag")
-								.unwrap_err()
-						})?;
-					line.advance();
-				}
+			let mut number = 0usize;
+			while !line.eol() && line.current().is_ascii_digit() {
+				number = number
+					.checked_mul(10)
+					.and_then(|n| n.checked_add(line.current().to_digit(10).expect("digit character has valid digit value") as usize))
+					.ok_or_else(|| SedError::new(1, format!("{}:{}:{}: error: overflow in numeric substitute flag", lines.get_input_name(), lines.get_line_number(), line.get_pos() + 1)))?;
+				line.advance();
+			}
 
 				subst.occurrence = number;
 				seen_g_or_n = true;
@@ -8086,14 +8083,17 @@ fn substitute(
 						Ok(caps) => caps,
 						Err(e) => break 'captures Err(e),
 					};
-					count += 1;
-
 					let m = caps.get(0)?.unwrap();
 
 					// Always write the unmatched text before this match.
 					if text.is_none() {
 						text = Some(pattern.as_str()?);
 					}
+					// Byte regexes also match empty text inside a character; skip it.
+					if !text.unwrap().is_char_boundary(m.start()) {
+						continue;
+					}
+					count += 1;
 					result.push_str(&text.unwrap()[last_end..m.start()]);
 
 					if sub.occurrence == 0 || count == sub.occurrence {
@@ -9702,5 +9702,15 @@ mod tests {
 			crate::host::run_util::<Sed>(&["-n", "-f", "script.sed"], "saved\n", dir.path());
 		assert_eq!(code, 0, "{}", capture.err());
 		assert_eq!(std::fs::read(dir.path().join("output.txt")).unwrap(), b"saved\n");
+	}
+
+	#[test]
+	fn builtin_substitutes_empty_matches_around_multibyte_characters() {
+		let (code, capture) = crate::host::run_util::<Sed>(&["s/ */_/g"], "café au lait\n", "/");
+		assert_eq!(code, 0, "{}", capture.err());
+		assert_eq!(capture.out(), "_c_a_f_é_a_u_l_a_i_t_\n");
+		let (code, capture) = crate::host::run_util::<Sed>(&["s/x*/-/2"], "éa\n", "/");
+		assert_eq!(code, 0, "{}", capture.err());
+		assert_eq!(capture.out(), "é-a\n");
 	}
 }

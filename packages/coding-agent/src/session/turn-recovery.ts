@@ -582,6 +582,12 @@ export class TurnRecovery {
 	}
 
 	/**
+	 * Whether a request to `model` leaves other models' reasoning out of its
+	 * input: this session turned it off after a refusal, and `model`'s
+	 * classifier refuses reasoning replayed as text.
+	 */
+
+	/**
 	 * Records which model produced this turn, re-arms the one-shot Responses
 	 * request-body-timeout recovery, marks an active fallback as having served,
 	 * then closes a successful retry saga and annotates recovered persisted

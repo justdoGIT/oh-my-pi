@@ -26,6 +26,7 @@ import type { TernKind } from "./tern/kind";
 import { TernSocketClient } from "./tern/wire";
 import { WebKitHost } from "./webkit/host";
 import type { WebKitKind } from "./webkit/kind";
+import { launchLightpanda, stopLightpanda, type LightpandaKind } from "./lightpanda";
 
 export type PuppeteerBrowserKind =
 	| {
@@ -36,7 +37,8 @@ export type PuppeteerBrowserKind =
 	  }
 	| { kind: "spawned"; path: string; args?: string[] }
 	| { kind: "connected"; cdpUrl: string }
-	| RelayKind;
+	| RelayKind
+	| LightpandaKind;
 
 export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind;
 
@@ -54,6 +56,7 @@ export interface PuppeteerBrowserHandle extends BrowserHandleCommon {
 	/** Browser-level WebSocket endpoint tab workers attach through. */
 	wsEndpoint: string;
 	cdpUrl?: string;
+	/** The browser's main process, which owns its windows on screen; unknown for connected endpoints and the relay. */
 	pid?: number;
 	/** OMP-owned temp Chromium profile directory removed on dispose (process-local headless launches). */
 	userDataDir?: string;
@@ -126,6 +129,8 @@ export function browserKey(kind: BrowserKind): string {
 			return `tern:${kind.socketPath}:${kind.pane}`;
 		case "webkit":
 			return `webkit:${kind.path}`;
+		case "lightpanda":
+			return `lightpanda:${kind.path}`;
 	}
 }
 
@@ -178,9 +183,9 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 		// stops being this key's single flight the moment its caller gives up:
 		// waiters start a fresh attempt instead of waiting out a launch or connect
 		// that may never return. Only the registered entry is removed, so a late
-		// settlement cannot drop a replacement already in flight. A spawned app
-		// keeps its key until its abandoned open has been disposed: that kills
-		// the app, which a fresh attempt could otherwise adopt as a reusable endpoint.
+		// settlement cannot drop a replacement already in flight. An OMP-owned
+		// process keeps its key until an abandoned open has been disposed, so a
+		// fresh attempt cannot adopt a process being torn down.
 		const clearEntry = () => {
 			opts.signal?.removeEventListener("abort", clearEntry);
 			if (pendingOpens.get(key) === entry) pendingOpens.delete(key);
@@ -204,11 +209,13 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 		// orphaned Chromium/app process / puppeteer handle survives to process
 		// exit. (Issue #3963.)
 		if (opts.signal?.aborted) {
-			await disposeBrowserHandle(handle, { kill: kind.kind === "spawned" }).catch(err => {
-				logger.debug("Failed to dispose orphan browser after abort", {
-					error: err instanceof Error ? err.message : String(err),
-				});
-			});
+			await disposeBrowserHandle(handle, { kill: kind.kind === "spawned" || kind.kind === "lightpanda" }).catch(
+				err => {
+					logger.debug("Failed to dispose orphan browser after abort", {
+						error: err instanceof Error ? err.message : String(err),
+					});
+				},
+			);
 			clearEntry();
 			throw new ToolAbortError("Browser open aborted");
 		}
@@ -267,7 +274,22 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 			kind,
 			browser,
 			wsEndpoint,
+			pid: browser.process()?.pid,
 			userDataDir,
+			refCount: 0,
+			stealth: { browserSession: null, override: null },
+		};
+	}
+	if (kind.kind === "lightpanda") {
+		const launched = await launchLightpanda(kind, {
+			cwd: opts.cwd,
+			viewport: opts.viewport,
+			signal: opts.signal,
+		});
+		return {
+			key: browserKey(kind),
+			kind,
+			...launched,
 			refCount: 0,
 			stealth: { browserSession: null, override: null },
 		};
@@ -448,6 +470,17 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 		await handle.webkit.close();
 		return;
 	}
+	if (handle.kind.kind === "lightpanda") {
+		if (handle.browser.connected) {
+			try {
+				handle.browser.disconnect();
+			} catch (err) {
+				logger.debug("Failed to disconnect from Lightpanda", { error: (err as Error).message });
+			}
+		}
+		await stopLightpanda(handle.subprocess);
+		return;
+	}
 	if (handle.kind.kind === "headless") {
 		if (handle.sharedDaemon) {
 			// The broker owns the Chromium; this process only drops its CDP
@@ -542,6 +575,7 @@ async function openSharedHeadlessHandle(
 			kind,
 			browser,
 			wsEndpoint: shared.wsEndpoint,
+			pid: shared.pid,
 			sharedDaemon: { name: shared.daemonName, projectDir: shared.projectDir },
 			refCount: 0,
 			stealth: { browserSession: null, override: null },
