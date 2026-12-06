@@ -123,3 +123,12 @@ two-face.workspace = true
 [package.metadata.cargo-machete]
 # Feature activation only: no code names zune-jpeg.
 ignored = ["zune-jpeg"]
+
+[profile.ci]
+codegen-units = 2
+
+[profile.release]
+codegen-units = 2
+
+[profile.local]
+codegen-units = 2

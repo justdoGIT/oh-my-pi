@@ -81,7 +81,7 @@ codegen-units = 1
 [profile.ci]
 inherits = "release"
 lto = "thin"
-codegen-units = 16
+codegen-units = 4
 debug = false
 strip = "symbols"
 # Safe here only because `debug = false` leaves no debuginfo to lose. Never
@@ -90,7 +90,7 @@ split-debuginfo = "off"
 
 [profile.ci.package."*"]
 opt-level = 3
-codegen-units = 16
+codegen-units = 4
 
 [profile.local]
 inherits = "release"
@@ -98,12 +98,12 @@ inherits = "release"
 # rebuild spend minutes in a silent link of the cdylib while defeating
 # incremental. Shipped addons build through Bazel; `ci` keeps thin LTO.
 lto = false
-codegen-units = 16
+codegen-units = 4
 incremental = true
 strip = false
 [profile.local.package."*"]
 opt-level = 3
-codegen-units = 16
+codegen-units = 4
 
 # `release` codegen with symbols kept for `perf`/`samply`/Instruments. Full
 # opt-level so timings match production; only the binary size differs.
