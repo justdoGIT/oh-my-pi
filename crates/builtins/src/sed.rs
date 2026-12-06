@@ -1757,10 +1757,13 @@ pub fn compile_subst_flags(
 
 				let mut number = 0usize;
 				while !line.eol() && line.current().is_ascii_digit() {
-					number = number
+					number = match number
 						.checked_mul(10)
 						.and_then(|n| n.checked_add(line.current().to_digit(10).expect("digit character has valid digit value") as usize))
-						.ok_or_else(|| compilation_error(lines, line, "overflow in numeric substitute flag"))?;
+					{
+						Some(next) => next,
+						None => return compilation_error(lines, line, "overflow in numeric substitute flag"),
+					};
 					line.advance();
 				}
 
@@ -2986,6 +2989,15 @@ mod tests {
 
 		compile_subst_flags(&lines, &mut chars, &mut subst, false, false, &ShellPaths::default()).unwrap();
 		assert_eq!(subst.occurrence, 3);
+	}
+
+	#[test]
+	fn test_compile_subst_flag_number_overflow_should_fail() {
+		let (lines, mut chars) = make_providers(&format!("{}0", usize::MAX));
+		let mut subst = Substitution::default();
+
+		let err = compile_subst_flags(&lines, &mut chars, &mut subst, false, false, &ShellPaths::default()).unwrap_err();
+		assert!(err.to_string().contains("overflow in numeric substitute flag"));
 	}
 
 	#[test]
