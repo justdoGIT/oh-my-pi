@@ -86,7 +86,7 @@ debug = false
 strip = "symbols"
 # Safe here only because `debug = false` leaves no debuginfo to lose. Never
 # copy this line into a profile that sets `debug` — see [profile.dev] below.
-split-debuginfo = "off"
+split-debuginfo = "packed"
 
 [profile.ci.package."*"]
 opt-level = 3

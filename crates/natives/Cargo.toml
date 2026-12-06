@@ -132,3 +132,12 @@ codegen-units = 2
 
 [profile.local]
 codegen-units = 2
+
+[profile.ci]
+split-debuginfo = "packed"
+
+[profile.release]
+split-debuginfo = "packed"
+
+[profile.local]
+split-debuginfo = "packed"
