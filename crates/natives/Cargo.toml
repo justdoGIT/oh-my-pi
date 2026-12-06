@@ -141,3 +141,18 @@ split-debuginfo = "packed"
 
 [profile.local]
 split-debuginfo = "packed"
+
+[profile.ci]
+codegen-units = 2
+split-debuginfo = "packed"
+link-arg = ["-Wl,--no-keep-memory"]
+
+[profile.release]
+codegen-units = 2
+split-debuginfo = "packed"
+link-arg = ["-Wl,--no-keep-memory"]
+
+[profile.local]
+codegen-units = 2
+split-debuginfo = "packed"
+link-arg = ["-Wl,--no-keep-memory"]
