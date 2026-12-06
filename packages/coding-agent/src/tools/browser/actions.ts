@@ -1163,6 +1163,8 @@ function describeBrowser(tab: TabSession): string {
 			return handle.kind.headless
 				? `omp's headless Chromium${handle.sharedDaemon ? " (shared)" : ""}`
 				: `omp's Chromium (in a window${handle.sharedDaemon ? ", shared" : ""})`;
+		case "lightpanda":
+			return `omp's headless Lightpanda (pid ${handle.pid ?? "?"})`;
 		case "spawned":
 			return `spawned ${handle.kind.path} (pid ${handle.pid ?? "?"})`;
 		case "connected":
@@ -1207,6 +1209,8 @@ function describeKind(kind: BrowserKind): string {
 	switch (kind.kind) {
 		case "headless":
 			return `managed Chromium (${kind.headless ? "headless" : "in a window"})`;
+		case "lightpanda":
+			return "omp's headless Lightpanda";
 		case "spawned":
 			return `spawned:${kind.path}`;
 		case "connected":

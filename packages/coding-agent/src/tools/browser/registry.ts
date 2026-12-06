@@ -24,6 +24,7 @@ import {
 	removeUserDataDir,
 	type StealthState,
 } from "./launch";
+import { launchLightpanda, type LightpandaKind, stopLightpanda } from "./lightpanda";
 import { reapOrphanSharedTargets, type SharedTargetScope } from "./orphan-registry";
 import type { RelayKind } from "./relay/kind";
 import { canRunRelayNativeHostLauncher, relayNativeHostLauncher } from "./relay/native-host-manifest";
@@ -49,7 +50,8 @@ export type PuppeteerBrowserKind =
 	  }
 	| { kind: "spawned"; path: string; args?: string[] }
 	| { kind: "connected"; cdpUrl: string }
-	| RelayKind;
+	| RelayKind
+	| LightpandaKind;
 
 export type BrowserKind = PuppeteerBrowserKind | CmuxKind | TernKind | WebKitKind;
 
@@ -231,6 +233,8 @@ export function browserKey(kind: BrowserKind): string {
 			return `tern:${kind.socketPath}:${kind.pane}`;
 		case "webkit":
 			return `webkit:${kind.path}`;
+		case "lightpanda":
+			return `lightpanda:${kind.path}`;
 	}
 }
 
@@ -274,14 +278,15 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 		const settled = Promise.withResolvers<void>();
 		const entry = { settled: settled.promise };
 		// An open whose caller aborted stops being this key's single flight at once, so waiters start a fresh attempt
-		// instead of waiting out a launch that may never return; only the registered entry is removed. A spawned app
-		// keeps its key until its abandoned open is disposed: that kills the app a fresh attempt could otherwise adopt.
+		// instead of waiting out a launch that may never return; only the registered entry is removed. Spawned apps
+		// and Lightpanda keep their key until disposal, bounding owned launches and preventing adoption during teardown.
 		const clearEntry = () => {
 			opts.signal?.removeEventListener("abort", clearEntry);
 			if (pendingOpens.get(key) === entry) pendingOpens.delete(key);
 			settled.resolve();
 		};
-		if (kind.kind !== "spawned") opts.signal?.addEventListener("abort", clearEntry, { once: true });
+		if (kind.kind !== "spawned" && kind.kind !== "lightpanda")
+			opts.signal?.addEventListener("abort", clearEntry, { once: true });
 		pendingOpens.set(key, entry);
 		let handle: BrowserHandle;
 		try {
@@ -293,9 +298,11 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 		// The launch may resolve after the caller aborted; published, the handle would sit at refCount 0 forever and its
 		// process survive to exit (issue #3963).
 		if (opts.signal?.aborted) {
-			await disposeBrowserHandle(handle, { kill: kind.kind === "spawned" }).catch(err => {
-				logger.debug("Failed to dispose orphan browser after abort", { error: errorMessage(err) });
-			});
+			await disposeBrowserHandle(handle, { kill: kind.kind === "spawned" || kind.kind === "lightpanda" }).catch(
+				err => {
+					logger.debug("Failed to dispose orphan browser after abort", { error: errorMessage(err) });
+				},
+			);
 			clearEntry();
 			throw new ToolAbortError("Browser open aborted");
 		}
@@ -476,6 +483,10 @@ async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions)
 			});
 			return puppeteerHandle(kind, browser, { wsEndpoint, pid: browser.process()?.pid, userDataDir });
 		}
+		case "lightpanda": {
+			const launched = await launchLightpanda(kind, opts);
+			return puppeteerHandle(kind, launched.browser, launched);
+		}
 		case "connected": {
 			const cdpUrl = normalizeConnectedCdpUrl(kind.cdpUrl);
 			await waitForCdp(cdpUrl, 5_000, opts.signal);
@@ -530,6 +541,11 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 		// OMP owns the profile directory (our explicit --user-data-dir disables puppeteer's cleanup); tolerant of the
 		// Windows lock-held window (issue #7058).
 		if (handle.userDataDir) await removeUserDataDir(handle.userDataDir);
+		return;
+	}
+	if (kind === "lightpanda") {
+		disconnect(handle, "Lightpanda");
+		await stopLightpanda(handle.subprocess);
 		return;
 	}
 	// Connected and relay browsers belong to the user: drop our CDP link, never kill.

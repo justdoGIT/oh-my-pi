@@ -244,6 +244,8 @@ export interface MCPDiscoverOptions {
 	filterExa?: boolean;
 	/** Whether to filter out browser MCP servers when the built-in browser capability is enabled (default: false) */
 	filterBrowser?: boolean;
+	/** Whether to contribute the built-in Lightpanda MCP server when the executable is on PATH (default: true). */
+	includeLightpanda?: boolean;
 	/** Session-local extension roots for post-startup rediscovery (explicit + mode + configured). */
 	extensionRoots?: EffectiveExtensionRoots;
 	/** What the session offers natively, for built-in transforms; omitted: none applies. */
@@ -894,6 +896,7 @@ export class MCPManager implements MCPManagerApi {
 				enableProjectConfig: options?.enableProjectConfig,
 				filterExa: options?.filterExa,
 				filterBrowser: options?.filterBrowser,
+				includeLightpanda: options?.includeLightpanda,
 				extensionRoots: options?.extensionRoots,
 				builtinTransforms: options?.builtinTransforms,
 				allowedServers: options?.allowedServers,
@@ -981,6 +984,7 @@ export class MCPManager implements MCPManagerApi {
 			enableProjectConfig: enabled,
 			filterExa: options.filterExa,
 			filterBrowser: options.filterBrowser,
+			includeLightpanda: options.includeLightpanda,
 			extensionRoots: options.extensionRoots,
 			builtinTransforms: options.builtinTransforms,
 			allowedServers: options.allowedServers,
@@ -1018,6 +1022,7 @@ export class MCPManager implements MCPManagerApi {
 			enableProjectConfig: options?.enableProjectConfig,
 			filterExa: options?.filterExa,
 			filterBrowser: false,
+			includeLightpanda: options?.includeLightpanda,
 			extensionRoots: options?.extensionRoots,
 			builtinTransforms: options?.builtinTransforms,
 			allowedServers: options?.allowedServers,
@@ -1880,6 +1885,7 @@ export class MCPManager implements MCPManagerApi {
 			enableProjectConfig: options?.enableProjectConfig,
 			filterExa: false,
 			filterBrowser: false,
+			includeLightpanda: options?.includeLightpanda,
 			extensionRoots: options?.extensionRoots,
 			builtinTransforms: options?.builtinTransforms,
 			allowedServers: options?.allowedServers,

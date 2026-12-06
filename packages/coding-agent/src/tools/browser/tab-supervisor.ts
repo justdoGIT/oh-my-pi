@@ -921,7 +921,7 @@ async function acquireTabImpl(
 	// Probed before the abort check below, so an open cancelled meanwhile still leaves nothing behind. Only a target
 	// list that answers without the page marks it connection-scoped; a probe that fails says nothing about scoping.
 	const connectionScoped =
-		browser.kind.kind === "connected" &&
+		(browser.kind.kind === "connected" || browser.kind.kind === "lightpanda") &&
 		ownsPage(initPayload) &&
 		(await listedOnSupervisorConnection(browser, info.targetId)) === false;
 
@@ -2622,6 +2622,7 @@ export function frontTabSource(kind: PuppeteerBrowserKind): FrontTabSource | und
 		case "relay":
 			return isLoopbackRelayUrl(kind.cdpUrl) ? "relay" : undefined;
 		case "connected":
+		case "lightpanda":
 			return undefined;
 	}
 }
@@ -2659,9 +2660,10 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 	} else if (
 		!opts.target &&
 		(browser.kind.kind === "connected" ||
+			browser.kind.kind === "lightpanda" ||
 			(browser.kind.kind === "spawned" && isChromiumBrowserExecutable(browser.kind.path)))
 	) {
-		// A CDP endpoint is often the user's own browser, and a dedicated Chrome profile can start with no pages:
+		// CDP endpoints and Lightpanda can start with no pages, and a connected browser may be the user's:
 		// a new name opens its own page there and never navigates one it found (or one another name drives).
 		// Only `target` borrows an existing page.
 		page = { kind: "create" };

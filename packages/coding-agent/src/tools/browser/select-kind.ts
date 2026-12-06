@@ -11,6 +11,7 @@ import { relayEndpointFor } from "./relay/discovery";
 import { ownsTerminal } from "./terminal-owner";
 import { resolveTernKind } from "./tern/kind";
 import { resolveWebKitKind } from "./webkit/kind";
+import { resolveLightpandaKind } from "./lightpanda";
 import {
 	cfgBrowserCdpUrl,
 	cfgBrowserCmux,
@@ -23,7 +24,7 @@ import {
 } from "./settings";
 
 /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
+const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "lightpanda", "chromium", "own", "auto"];
 
 /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
 export const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -96,6 +97,13 @@ export function selectBrowserKind(
 			return chromiumKind(params, session);
 		case "own":
 			return ownBrowserKind(params, session, env);
+		case "lightpanda": {
+			const lpKind = resolveLightpandaKind(env, true);
+			if (lpKind) return lpKind;
+			throw new ToolError(
+				'app: "lightpanda" requires the Lightpanda executable on PATH (PI_BROWSER_LIGHTPANDA=0 disables automatic selection, but not this explicit request).',
+			);
+		}
 	}
 	// Relay before cdpUrl among settings: enabling the opt-out-by-default relay is a deliberate
 	// mode selection, while cdpUrl is a standing fallback endpoint; an explicit app wins over both.
@@ -147,8 +155,10 @@ export async function resolveBrowserKind(
 }
 
 /**
- * omp's own browser: its WebKit host when that backend is on (`browser.webkit`, `PI_BROWSER_WEBKIT`)
- * and installed (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`, else `~/.o2/lib/abkit/ABHost`);
+ * omp's own browser: an installed Lightpanda for a headless open (lighter and faster than
+ * the other engines; `PI_BROWSER_LIGHTPANDA=0` disables that automatic selection), else the
+ * WebKit host when that backend is on (`browser.webkit`, `PI_BROWSER_WEBKIT`) and installed
+ * (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`, else `~/.o2/lib/abkit/ABHost`);
  * managed Chromium otherwise, and for a visible window the engine has no viewer to show.
  */
 export function ownBrowserKind(
@@ -157,6 +167,12 @@ export function ownBrowserKind(
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
 	const chromium = chromiumKind(params, session);
+	// A headless open prefers Lightpanda when installed; a visible window is the viewer's
+	// to show, so headed opens never take it (an engine without a viewer leaves them to Chromium).
+	if (chromium.headless) {
+		const lightpanda = resolveLightpandaKind(env);
+		if (lightpanda) return lightpanda;
+	}
 	const { settings } = session;
 	const webkit = resolveWebKitKind(
 		{ settingEnabled: cfgBrowserWebKit.get(settings), settingPath: cfgBrowserWebKitPath.get(settings) },

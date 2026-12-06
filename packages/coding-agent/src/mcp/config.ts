@@ -4,14 +4,15 @@
  * Uses the capability system to load MCP servers from multiple sources.
  */
 
-import { getMCPConfigPath, logger } from "@oh-my-pi/pi-utils";
+import { getMCPConfigPath, logger, $which } from "@oh-my-pi/pi-utils";
 import { mcpCapability } from "../capability/mcp";
 import type { EffectiveExtensionRoots, SourceMeta } from "../capability/types";
 import type { MCPServer } from "../discovery";
 import { loadCapability } from "../discovery";
 import { readMCPConfigFile } from "./config-writer";
 import { builtinDropFor, type MCPDroppedServer, type MCPTransformContext } from "./transforms";
-import type { MCPConfigFile, MCPServerConfig } from "./types";
+import type { MCPConfigFile, MCPServerConfig, MCPStdioServerConfig } from "./types";
+import { lightpandaEnvironment } from "../tools/browser/lightpanda-env";
 
 /** Options for loading MCP configs */
 export interface LoadMCPConfigsOptions {
@@ -29,7 +30,10 @@ export interface LoadMCPConfigsOptions {
 	 */
 	builtinTransforms?: MCPTransformContext;
 	/** Server to load even while inactive (`enabled: false`, user `disabledServers`, built-in drop); config is not changed. */
+	/** Server to load even while inactive (`enabled: false`, user `disabledServers`, built-in drop); config is not changed. */
 	activate?: string;
+	/** Whether to contribute the built-in Lightpanda MCP server when the executable is on PATH (default: true). */
+	includeLightpanda?: boolean;
 	/**
 	 * The owning session's allow-list (`mcp.allowedServers`, `--only-mcp`): when non-empty, every
 	 * other server name is dropped. Omitted or empty: no allow-list applies.
@@ -243,6 +247,18 @@ export async function loadAllMCPConfigs(cwd: string, options?: LoadMCPConfigsOpt
 		configs[server.name] = convertToLegacyConfig(server);
 		sources[server.name] = server._source;
 	}
+	if (options?.includeLightpanda !== false && !configs["lightpanda"]) {
+		const lightpanda = builtinLightpandaMcpServer(options ?? {}, overrideLists);
+		if (lightpanda) {
+			configs["lightpanda"] = lightpanda;
+			sources["lightpanda"] = {
+				provider: "native",
+				providerName: "OMP",
+				path: "<builtin:lightpanda>",
+				level: "user",
+			};
+		}
+	}
 
 	let exaApiKeys: string[] = [];
 
@@ -262,6 +278,35 @@ export async function loadAllMCPConfigs(cwd: string, options?: LoadMCPConfigsOpt
 	const loaded: LoadMCPConfigsResult = { configs, exaApiKeys, sources };
 	if (dropped) loaded.dropped = dropped;
 	return loaded;
+}
+
+/**
+ * The built-in Lightpanda MCP server: `lightpanda mcp --tools goto,tree,click` over stdio,
+ * when the executable is on PATH. Returns `null` when not installed, when the user already
+ * configured a server named `lightpanda` (checked by the caller via `configs`), when it is
+ * disabled by the user's `disabledServers` list, or when the session allow-list excludes it.
+ */
+export function builtinLightpandaMcpServer(
+	options: LoadMCPConfigsOptions,
+	lists: McpServerOverrideLists,
+	pathEnv = process.env.PATH ?? "",
+): MCPStdioServerConfig | null {
+	const executable = $which("lightpanda", { PATH: pathEnv, requireAbsolutePaths: true });
+	if (!executable) return null;
+	if (
+		options.allowedServers?.length &&
+		!options.allowedServers.includes("lightpanda") &&
+		options.activate !== "lightpanda"
+	) {
+		return null;
+	}
+	const server: MCPStdioServerConfig = {
+		type: "stdio",
+		command: executable,
+		args: ["mcp", "--tools", "goto,tree,click"],
+		env: lightpandaEnvironment(),
+	};
+	return isMcpServerEnabled("lightpanda", server, lists) ? server : null;
 }
 
 /** Pattern to match Exa MCP servers */
