@@ -1,31 +1,10 @@
 name: Probe CI
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/probe-ci.yml"
-      - "flake.nix"
-      - "bun.lock"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "packages/**"
-      - "crates/**"
   pull_request:
-    branches: [main]
-concurrency:
-  group: "${{ github.workflow }}-${{ github.ref }}"
-  cancel-in-progress: true
-permissions:
-  contents: read
+    types: [opened, synchronize, reopened]
 jobs:
   evaluate:
-    name: Evaluate flake
     runs-on: ubuntu-22.04
     steps:
-      - name: Plain step one
-        run: echo "one $(date -u +%s)"
-      - name: Plain step two
-        run: |
-          echo "two"
-          echo "three"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: echo "after checkout $(date -u +%s)"
