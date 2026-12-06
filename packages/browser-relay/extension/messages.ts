@@ -221,12 +221,17 @@ export interface PanelRequestMap {
 	rpcSessions: [{}, RpcSessionInfo[]];
 	/** Forwarded to the relay as the `pastSessions` call. */
 	pastSessions: [{ cwds: string[] }, PanelPastSession[]];
+	/** Find a specific past chat by its exact session ID across `cwds`. */
+	pastSessionById: [{ cwds: string[]; sessionId: string }, PanelPastSession | null];
 	teachStart: [{ tabId: number }, void];
-	/** Stops recording and returns every step since `teachStart`. */
+	/** Stops teaching and returns every recorded step. */
 	teachStop: [{}, TeachStep[]];
-	exportGif: [{ frames: GifFrame[] }, { filename: string }];
+	/** Renders a GIF from frames. */
+	exportGif: [{ frames: GifFrame[] }, { filename: string }],
 	/** Run a saved shortcut now, as its schedule would. */
 	runShortcut: [{ shortcutId: string }, RpcSessionInfo];
+	/** Extract readable content from a tab. */
+	extract: [{ tabId: number; format?: "markdown" | "text" }, { text: string; sourceLabel: string; truncated?: boolean } | null];
 }
 
 export type PanelRequestOp = keyof PanelRequestMap;

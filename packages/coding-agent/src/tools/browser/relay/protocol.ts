@@ -131,8 +131,11 @@ export type PanelCall =
 	/** Registered extension install folders, as {@link PanelInstall}s. */
 	| { op: "installs" }
 	/** The panel's past chats started in any of `cwds`, newest first, as {@link PanelPastSession}s. */
-	| { op: "pastSessions"; cwds: string[] };
-
+	| { op: "pastSessions"; cwds: string[] }
+	/** Find a specific past chat by its exact session ID across `cwds`. */
+	| { op: "pastSessionById"; cwds: string[]; sessionId: string }
+	/** Extract readable content from a tab. */
+	| { op: "extract"; tabId: number; format?: "markdown" | "text" };
 /** One past side-panel chat on disk; `open{resume: path}` continues it. */
 export interface PanelPastSession {
 	/** Session file. */

@@ -14,6 +14,7 @@ import {
 	setDownloadNaming,
 } from "./relay-events";
 import { focusTab, navigateTab, removeTab, snapshot } from "./tabs";
+import { extractReadableFromHtml } from "../../../coding-agent/src/tools/browser/readable";
 
 /** Run one relay RPC; `origin` is the link epoch it came in on, which alone can carry its answer. */
 export async function runRelayRpc(request: RelayRpcRequest, origin: RelayLink): Promise<unknown> {
@@ -76,5 +77,24 @@ export async function runRelayRpc(request: RelayRpcRequest, origin: RelayLink): 
 			return await downloadForTab(request.tabId, request.url);
 		case "overlay":
 			return await relayOverlay(request.tabId, request.action);
+		case "extract": {
+			const tab = await chrome.tabs.get(request.tabId);
+			if (!tab) return null;
+			const page = tab.url ? new URL(tab.url) : null;
+			const sourceLabel = page?.hostname ?? "";
+			const html = await chrome.scripting.executeScript({
+				target: { tabId: request.tabId },
+				func: () => document.documentElement.outerHTML,
+			});
+			const htmlText = html[0]?.result ?? "";
+			const format = request.format ?? "markdown";
+			const result = await extractReadableFromHtml(htmlText, tab.url ?? "", format, {});
+			if (!result) return null;
+			return {
+				text: format === "markdown" ? result.markdown : result.text,
+				sourceLabel,
+				truncated: result.truncated,
+			};
+		}
 	}
 }

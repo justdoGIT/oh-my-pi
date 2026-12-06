@@ -37,4 +37,24 @@ export async function listPanelPastSessions(cwds: readonly string[]): Promise<Pa
 			prompt: info.firstMessage === "(no messages)" ? "" : info.firstMessage,
 			modified: info.modified.getTime(),
 		}));
-}
+ }
+
+ /** Find a panel chat by its exact session ID across `cwds`. Returns null if not found. */
+ export async function findPanelPastSessionById(cwds: readonly string[], sessionId: string): Promise<PanelPastSession | null> {
+ 	const dirs = new Set(cwds.map(cwd => sessionDirForCwd(resolveSessionCwd(cwd))));
+ 	for (const sessionDir of dirs) {
+ 		const found = await listRecentSessions({ sessionDir, limit: 1000, origin: "chrome" });
+ 		const match = found.find(info => info.id === sessionId);
+ 		if (match) {
+ 			return {
+ 				path: match.path,
+ 				id: match.id,
+ 				cwd: match.cwd,
+ 				title: match.title?.trim() || null,
+ 				prompt: match.firstMessage === "(no messages)" ? "" : match.firstMessage,
+ 				modified: match.modified.getTime(),
+ 			};
+ 		}
+ 	}
+ 	return null;
+ }

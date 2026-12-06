@@ -70,6 +70,17 @@ export function installPanelHandlers(ctx: WorkerContext, rpcSessions: RpcSession
 		if (!isPastSessions(sessions)) throw new Error("omp relay answered pastSessions with an unexpected shape");
 		return sessions;
 	});
+	ctx.handle("pastSessionById", async ({ cwds, sessionId }): Promise<PanelPastSession | null> => {
+		const session = await callRelay({ op: "pastSessionById", cwds, sessionId }) as PanelPastSession | null;
+		if (session !== null) {
+			if (!isPastSessions([session])) throw new Error("omp relay answered pastSessionById with an unexpected shape");
+		}
+		return session;
+	});
+	ctx.handle("extract", async ({ tabId, format }): Promise<{ text: string; sourceLabel: string; truncated?: boolean } | null> => {
+		const result = await callRelay({ op: "extract", tabId, format });
+		return result as { text: string; sourceLabel: string; truncated?: boolean } | null;
+	});
 	ctx.handle("activeTab", ({ windowId }) => activeTabContext(windowId));
 	ctx.handle("tabContext", ({ tabId }) => tabContext(tabId));
 	ctx.handle("capture", ({ tabId, mode }) => captureTab(tabId, mode));
