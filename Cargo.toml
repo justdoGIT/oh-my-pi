@@ -387,7 +387,7 @@ napi-derive = "3"
 # ──────────────────────────────────────────────────────────────────────────────
 # Terminal & PTY
 # ──────────────────────────────────────────────────────────────────────────────
-arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+arboard = { version = "3.7.0", features = ["image-data"] }
 clipboard-win = "5.4"
 shlex = "2"
 

@@ -1760,7 +1760,7 @@ pub fn compile_subst_flags(
 					number = number
 						.checked_mul(10)
 						.and_then(|n| n.checked_add(line.current().to_digit(10).expect("digit character has valid digit value") as usize))
-						.ok_or_else(|| compilation_error(lines, line, "overflow in numeric substitute flag"))?;
+						.ok_or_else(|| compilation_error::<usize>(lines, line, "overflow in numeric substitute flag").unwrap_err())?;
 					line.advance();
 				}
 

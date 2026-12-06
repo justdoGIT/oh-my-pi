@@ -70,9 +70,8 @@ tokenizers.workspace = true
 zstd.workspace = true
 xxhash-rust.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+atspi = { version = "=0.30.0", default-features = false, features = ["proxies", "tokio", "zbus"] }
 ashpd = { version = "=0.13.13", default-features = false, features = ["remote_desktop", "screencast", "tokio"] }
-atspi = { version = "=0.30.0", default-features = false, features = ["proxies", "tokio", "wrappers", "zbus"] }
 memmap2 = "0.9.12"
 reis = { version = "=0.7.1", features = ["tokio"] }
 x11rb = { version = "=0.13.2", features = ["composite", "randr", "render", "screensaver", "shape", "xinput", "xkb", "xtest"] }
