@@ -155,8 +155,10 @@ export async function resolveBrowserKind(
 }
 
 /**
- * omp's own browser: its WebKit host when that backend is on (`browser.webkit`, `PI_BROWSER_WEBKIT`)
- * and installed (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`, else `~/.o2/lib/abkit/ABHost`);
+ * omp's own browser: an installed Lightpanda for a headless open (lighter and faster than
+ * the other engines; `PI_BROWSER_LIGHTPANDA=0` disables that automatic selection), else the
+ * WebKit host when that backend is on (`browser.webkit`, `PI_BROWSER_WEBKIT`) and installed
+ * (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`, else `~/.o2/lib/abkit/ABHost`);
  * managed Chromium otherwise, and for a visible window the engine has no viewer to show.
  */
 export function ownBrowserKind(
@@ -165,6 +167,12 @@ export function ownBrowserKind(
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
 	const chromium = chromiumKind(params, session);
+	// A headless open prefers Lightpanda when installed; a visible window is the viewer's
+	// to show, so headed opens never take it (an engine without a viewer leaves them to Chromium).
+	if (chromium.headless) {
+		const lightpanda = resolveLightpandaKind(env);
+		if (lightpanda) return lightpanda;
+	}
 	const { settings } = session;
 	const webkit = resolveWebKitKind(
 		{ settingEnabled: cfgBrowserWebKit.get(settings), settingPath: cfgBrowserWebKitPath.get(settings) },

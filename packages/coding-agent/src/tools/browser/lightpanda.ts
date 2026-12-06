@@ -4,6 +4,7 @@ import type { Browser } from "puppeteer-core";
 import { ToolAbortError, ToolError } from "../tool-errors";
 import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "./attach";
 import { BROWSER_PROTOCOL_TIMEOUT_MS, connectPuppeteer, DEFAULT_VIEWPORT, loadPuppeteer } from "./launch";
+import { lightpandaEnvironment } from "./lightpanda-env";
 
 export interface LightpandaKind {
 	kind: "lightpanda";
@@ -110,15 +111,4 @@ export async function launchLightpanda(
 export async function stopLightpanda(subprocess: Subprocess | undefined): Promise<void> {
 	if (!subprocess || subprocess.exitCode !== null) return;
 	await gracefulKillTreeOnce(subprocess.pid);
-}
-
-/** Keep unrelated session credentials and proxy settings out of the browser process. */
-function lightpandaEnvironment(): Record<string, string> {
-	const env: Record<string, string> = {};
-	for (const key of ["HOME", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"]) {
-		const value = process.env[key];
-		if (value !== undefined) env[key] = value;
-	}
-	env.LIGHTPANDA_DISABLE_TELEMETRY = "true";
-	return env;
 }

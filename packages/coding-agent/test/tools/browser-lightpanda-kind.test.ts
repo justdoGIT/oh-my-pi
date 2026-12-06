@@ -70,10 +70,20 @@ describe("resolveBrowserKind with Lightpanda", () => {
 	});
 
 	it.each<[string, BrowserParams]>([
-		["no app never auto-selects lightpanda", OPEN],
-		['app: "own" does not pick lightpanda', { ...OPEN, app: "own" }],
-		['app: "auto" does not pick lightpanda', { ...OPEN, app: "auto" }],
+		["headless no-app default selects lightpanda", OPEN],
+		['headless app: "own" selects lightpanda', { ...OPEN, app: "own" }],
+		['headless app: "auto" selects lightpanda', { ...OPEN, app: "auto" }],
 	])("%s", async (_name, params) => {
-		expect((await kind(params, {}, LP)).kind).not.toBe("lightpanda");
+		expect((await kind(params, {}, LP)).kind).toBe("lightpanda");
+	});
+
+	it.each<[string, BrowserParams, Record<string, unknown>, Record<string, string>]>([
+		// A visible window never takes Lightpanda (it has no viewer): WebKit/Chromium keep it.
+		["headed open does not select lightpanda", { ...OPEN, headed: true }, {}, LP],
+		["browser.headless=false does not select lightpanda", OPEN, { "browser.headless": false }, LP],
+		// The kill-switch disables automatic selection (explicit app still works, tested above).
+		["PI_BROWSER_LIGHTPANDA=0 blocks automatic selection", OPEN, {}, { ...LP, PI_BROWSER_LIGHTPANDA: "0" }],
+	])("%s", async (_name, params, settings, env) => {
+		expect((await kind(params, settings, env)).kind).not.toBe("lightpanda");
 	});
 });
