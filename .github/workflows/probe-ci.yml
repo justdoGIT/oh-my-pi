@@ -1,0 +1,13 @@
+name: Probe CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+jobs:
+  probe-standard:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "probe standard $(date -u +%s)"
+  probe-ci-rust:
+    runs-on: ci-standard
+    steps:
+      - run: echo "probe ci-standard $(date -u +%s)"
