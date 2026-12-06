@@ -11,6 +11,7 @@ import { relayEndpointFor } from "./relay/discovery";
 import { ownsTerminal } from "./terminal-owner";
 import { resolveTernKind } from "./tern/kind";
 import { resolveWebKitKind } from "./webkit/kind";
+import { resolveLightpandaKind } from "./lightpanda";
 import {
 	cfgBrowserCdpUrl,
 	cfgBrowserCmux,
@@ -23,7 +24,7 @@ import {
 } from "./settings";
 
 /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
+const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "lightpanda", "chromium", "own", "auto"];
 
 /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
 export const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -96,6 +97,13 @@ export function selectBrowserKind(
 			return chromiumKind(params, session);
 		case "own":
 			return ownBrowserKind(params, session, env);
+		case "lightpanda": {
+			const lpKind = resolveLightpandaKind(env, true);
+			if (lpKind) return lpKind;
+			throw new ToolError(
+				'app: "lightpanda" requires the Lightpanda executable on PATH (PI_BROWSER_LIGHTPANDA=0 disables automatic selection, but not this explicit request).',
+			);
+		}
 	}
 	// Relay before cdpUrl among settings: enabling the opt-out-by-default relay is a deliberate
 	// mode selection, while cdpUrl is a standing fallback endpoint; an explicit app wins over both.
