@@ -373,7 +373,7 @@ impl ReplacementTemplate {
 			.max()
 			.unwrap_or(0);
 
-		Self { parts, max_group_number: max_group_number.try_into().unwrap() }
+		Self { parts, max_group_number: max_group_number.try_into().expect("regex group number exceeds u32::MAX") }
 	}
 
 	/// Append the replacement for a match, using original bytes from its captures;
@@ -383,7 +383,7 @@ impl ReplacementTemplate {
 		for part in &self.parts {
 			match part {
 				ReplacementPart::Literal(s) => case.append(s.as_bytes(), result),
-				ReplacementPart::WholeMatch => case.append(caps.get(0).unwrap().as_bytes(), result),
+				ReplacementPart::WholeMatch => case.append(caps.get(0).expect("capture group 0 always exists").as_bytes(), result),
 				ReplacementPart::Group(n) => {
 					case.append(caps.get(*n as usize).map_or(&[][..], |m| m.as_bytes()), result);
 				},
@@ -1289,7 +1289,7 @@ fn compile_address(
 			Ok(Address::RelLine(number))
 		},
 		c if c.is_ascii_digit() => {
-			let number = parse_number(lines, line, true)?.unwrap();
+			let number = parse_number(lines, line, true)?.expect("required number parsed");
 			Ok(Address::Line(number))
 		},
 		_ => panic!("invalid context address"),
@@ -1489,7 +1489,7 @@ pub fn compile_replacement(
 				match line.current() {
 					// \0 - \9
 					c @ '0'..='9' => {
-						let ref_num = c.to_digit(10).unwrap();
+						let ref_num = c.to_digit(10).expect("digit character has valid digit value");
 
 						if !literal.is_empty() {
 							parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
@@ -1757,13 +1757,13 @@ pub fn compile_subst_flags(
 
 				let mut number = 0usize;
 				while !line.eol() && line.current().is_ascii_digit() {
-					number = number
+					number = match number
 						.checked_mul(10)
-						.and_then(|n| n.checked_add(line.current().to_digit(10).unwrap() as usize))
-						.ok_or_else(|| {
-							compilation_error::<()>(lines, line, "overflow in numeric substitute flag")
-								.unwrap_err()
-						})?;
+						.and_then(|n| n.checked_add(line.current().to_digit(10).expect("digit character has valid digit value") as usize))
+					{
+						Some(next) => next,
+						None => return compilation_error(lines, line, "overflow in numeric substitute flag"),
+					};
 					line.advance();
 				}
 
@@ -2989,6 +2989,15 @@ mod tests {
 
 		compile_subst_flags(&lines, &mut chars, &mut subst, false, false, &ShellPaths::default()).unwrap();
 		assert_eq!(subst.occurrence, 3);
+	}
+
+	#[test]
+	fn test_compile_subst_flag_number_overflow_should_fail() {
+		let (lines, mut chars) = make_providers(&format!("{}0", usize::MAX));
+		let mut subst = Substitution::default();
+
+		let err = compile_subst_flags(&lines, &mut chars, &mut subst, false, false, &ShellPaths::default()).unwrap_err();
+		assert!(err.to_string().contains("overflow in numeric substitute flag"));
 	}
 
 	#[test]
