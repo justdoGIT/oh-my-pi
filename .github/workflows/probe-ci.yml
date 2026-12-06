@@ -3,21 +3,29 @@ on:
   push:
     branches: [main]
     paths:
+      - ".github/workflows/probe-ci.yml"
+      - "flake.nix"
+      - "bun.lock"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "packages/**"
       - "crates/**"
   pull_request:
-    types: [opened, synchronize, reopened]
-  workflow_dispatch:
-    inputs:
-      signing:
-        description: "Release signing mode"
-        type: choice
-        options: [best-effort, required, skip]
-        default: best-effort
+    branches: [main]
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
-  probe-standard:
+  evaluate:
+    name: Evaluate flake
     runs-on: ubuntu-22.04
     steps:
-      - run: echo "probe wide $(date -u +%s)"
+      - name: Plain step one
+        run: echo "one $(date -u +%s)"
+      - name: Plain step two
+        run: |
+          echo "two"
+          echo "three"
