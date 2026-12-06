@@ -1,8 +1,7 @@
 import type { Subprocess } from "bun";
 import { $which, logger } from "@oh-my-pi/pi-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 import type { Browser } from "puppeteer-core";
-import { ToolAbortError } from "../tool-errors";
+import { ToolAbortError, ToolError } from "../tool-errors";
 import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "./attach";
 import { BROWSER_PROTOCOL_TIMEOUT_MS, connectPuppeteer, DEFAULT_VIEWPORT, loadPuppeteer } from "./launch";
 
