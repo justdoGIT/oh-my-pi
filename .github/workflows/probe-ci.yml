@@ -1,9 +1,23 @@
 name: Probe CI
 on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
   pull_request:
-    branches: [main, omp2]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      signing:
+        description: "Release signing mode"
+        type: choice
+        options: [best-effort, required, skip]
+        default: best-effort
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 jobs:
   probe-standard:
     runs-on: ubuntu-22.04
     steps:
-      - run: echo "probe standard $(date -u +%s)"
+      - run: echo "probe wide $(date -u +%s)"
