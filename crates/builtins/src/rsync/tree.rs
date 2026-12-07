@@ -1708,7 +1708,11 @@ mod tests {
 			tree.mknod(Path::new("sk0"), NodeKind::Socket, 0o640).unwrap();
 			let meta = std::fs::symlink_metadata(root.join("sk0")).unwrap();
 			assert!(std::os::unix::fs::FileTypeExt::is_socket(&meta.file_type()));
-			assert_eq!(meta.permissions().mode() & 0o777, 0o640);
+			let socket_mode = meta.permissions().mode() & 0o777;
+			assert_eq!(socket_mode & !0o640, 0);
+			if let Some(mask) = tree.inner.fs.creation_mask() {
+				assert_eq!(socket_mode, 0o640 & !mask);
+			}
 			// The process working directory is untouched.
 			assert_ne!(std::env::current_dir().unwrap(), root);
 			std::fs::create_dir(root.join("sub")).unwrap();

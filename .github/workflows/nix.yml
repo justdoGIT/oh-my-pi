@@ -29,7 +29,6 @@ on:
       - "flake.lock"
       - "nix/**"
       - "bun.lock"
-
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true

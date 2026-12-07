@@ -712,7 +712,7 @@ fn mode_changed(
 
 #[cfg(test)]
 mod tests {
-	use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt, path::Path};
+	use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 	use uucore::display::Quotable;
 

@@ -36,7 +36,6 @@ on:
          - "patches/**"
          - ".github/**"
    pull_request:
-      branches: [main, omp2]
       paths:
          - "packages/**"
          - "crates/**"
