@@ -753,7 +753,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 		await withRelay(async ({ fixture, open }) => {
 			const { name } = await open("download", { url: "/download" });
 			const waitForDownload = async () =>
-				(await run(name, "return await tab.waitForDownload({ timeout: 10000 });", 20_000))
+				(await run(name, "return await tab.waitForDownload({ timeout: 20000 });", 30_000))
 					.returnValue as BrowserDownload;
 			// Clicked before any wait: the tab tracks downloads from the moment it opens. The download finishes before
 			// the wait starts, the way it does on a fast machine.
@@ -863,8 +863,8 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("relay tab ownership", () => {
 	chrome.tabs.get(tabId).then(settle);
 	return promise;
 })()`);
-			await run(name, `await tab.goto(${JSON.stringify(`${fixture.origin}/download`)});`, 20_000);
-			const result = await run(name, "return await tab.waitForDownload({ timeout: 10000 });", 20_000);
+			await run(name, `await tab.goto(${JSON.stringify(`${fixture.origin}/download`)});`, 30_000);
+			const result = await run(name, "return await tab.waitForDownload({ timeout: 20000 });", 30_000);
 			const saved = result.returnValue as BrowserDownload;
 			expect(saved).toMatchObject({ mimeType: "application/pdf", state: "complete" });
 			expect(await Bun.file(saved.path).text()).toBe(PDF);

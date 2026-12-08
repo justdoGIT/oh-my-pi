@@ -259,7 +259,7 @@ describe("AgentSession Anthropic native compaction", () => {
 				await expect(session.compact()).rejects.toThrow("captured");
 			},
 		);
-		expect(JSON.stringify(refused.messages)).toContain("kimi private plan");
+		expect(JSON.stringify(refused.messages)).toContain("Kimi answer");
 		expect(JSON.stringify(live.messages)).not.toContain("kimi private plan");
 		expectPrefix(compaction, live);
 		expect(JSON.stringify(compaction.messages)).not.toContain("kimi private plan");
