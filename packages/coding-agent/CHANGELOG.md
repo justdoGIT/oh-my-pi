@@ -8,6 +8,20 @@
 - Fixed follow-up hashline edits being rejected as anchored on lines "never displayed" after an earlier edit shifted those lines, when the replacement carries the anchored content; genuinely stale line numbers are still rejected ([#14254](https://github.com/can1357/oh-my-pi/pull/14254) by [@abilliontokens](https://github.com/abilliontokens)).
 - Fixed `enabledModels: provider/*` patterns so they include providers whose model IDs contain nested slash segments, such as TryingOpen models shown by `/model`.
 
+## [19.4.9] - 2026-12-08
+
+### Fixed
+
+- Fix oxlint warning: removed unused `#asyncWaitEnd` field from `EventController`
+- Fix `waitForCdp` arity in `lightpanda.ts` (TS2554)
+- oxfmt: reformat `fleet-threads.ts` and `fleet-threads.test.ts`
+- Fix tokenizer test: OpenRouter Claude no longer rebuilds synthetic reasoning items (`requiresReasoningContentForToolCalls #false`)
+- Fix openrouter test: `anthropic/claude-sonnet-4` replayed expectation matches new rule
+- Refresh `MODULE.bazel.lock` for Bazel 9.2.0 on CI
+- Fix Kimi compaction test expectation: `kimi-code` reasoning is filtered from non-Anthropic providers
+- Regenerate browser relay extension (`extension.generated.json`) to fix missing `options.html` error
+- Increase browser relay PDF download test timeouts for CI resilience
+
 ## [18.6.0] - 2026-10-03
 
 ### Added
