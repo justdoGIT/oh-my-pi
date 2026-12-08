@@ -4,7 +4,18 @@
 
 ### Added
 
-- Added `stringifyJsonLine` and `escapeJsonLineBreakers` (`@oh-my-pi/pi-utils/json`), which keep a JSON-lines record on one line for `str.splitlines()`-style readers ([#22062](https://github.com/can1357/oh-my-pi/pull/22062) by [@abilliontokens](https://github.com/abilliontokens))
+- Added `onRetry` to `fetchWithRetry` options, called with the attempt, status or error reason, and delay before each retry wait
+- Added `getAgentCacheDir()`, the agent cache root (`$XDG_CACHE_HOME/omp/cache` when XDG caching is enabled), for regenerable per-agent files ([#22145](https://github.com/can1357/oh-my-pi/pull/22145) by [@Parsifa1](https://github.com/Parsifa1)).
+
+### Fixed
+
+- Retry `ECONNRESET` and related socket errno errors in `fetchWithRetry` even when the error message omits the errno name ([#21799](https://github.com/can1357/oh-my-pi/pull/21799) by [@asuffield](https://github.com/asuffield))
+
+## [19.4.8] - 2026-12-07
+
+### Added
+
+- Added `stringifyJsonLine` and `escapeJsonLineBreakers` to `@oh-my-pi/pi-utils/json` to keep each JSON Lines record on a single line, even for readers that recognize extra line separators, such as Python’s `str.splitlines()` ([#22062](https://github.com/can1357/oh-my-pi/pull/22062) by [@abilliontokens](https://github.com/abilliontokens)).
 
 ## [19.4.4] - 2026-12-04
 

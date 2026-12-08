@@ -84,6 +84,7 @@ import {
 } from "./conflict-detect";
 import { executeReadUrl, fetchReadUrl, parseReadUrlTarget, type ReadUrlEntry } from "./fetch";
 import { earlierCalls, type FileTouchingTool, fileOrder } from "./earlier-calls";
+import { truncateForPrompt } from "./approval";
 import { approvalDirectoryKey } from "./approval-cache";
 import { approvalTargetKey, approvalTargetNamesFile, isApprovalPublicUrl } from "./approval-targets";
 import { resolveArtifactSpillThreshold, resolveInlineByteCapBudget, resolveOutputMaxColumns } from "./output-meta";
@@ -959,6 +960,52 @@ const readSchema = type({
 	path: type("string").describe("Local path, internal URI, or URL; selectors inline."),
 });
 
+/** Range arguments other harnesses' read tools take; `read` takes a range only as a `path` selector. */
+const RANGE_ARGUMENT_KEYS = ["offset", "limit", "start_line", "end_line", "view_range", "range"] as const;
+
+/** A positive line number sent as a number or a numeric string. */
+function lineArgument(value: unknown): number | undefined {
+	const n = typeof value === "string" && /^\s*\d+\s*$/.test(value) ? Number(value) : value;
+	return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** The `A-B` selector a call's range arguments name (`A-` reads to the end), or undefined when they name none. */
+function rangeArgumentSelector(args: Record<string, unknown>): string | undefined {
+	let start: number | undefined;
+	let end: number | undefined;
+	if (Array.isArray(args.view_range)) {
+		start = lineArgument(args.view_range[0]);
+		end = lineArgument(args.view_range[1]);
+	} else if (typeof args.range === "string") {
+		const match = /^\s*(\d+)\s*-\s*(\d*)\s*$/.exec(args.range);
+		start = lineArgument(match?.[1]);
+		end = lineArgument(match?.[2]);
+	} else if (args.start_line !== undefined || args.end_line !== undefined) {
+		start = lineArgument(args.start_line);
+		end = lineArgument(args.end_line);
+	} else {
+		start = lineArgument(args.offset);
+		const limit = lineArgument(args.limit);
+		end = limit === undefined ? undefined : (start ?? 1) + limit - 1;
+	}
+	if (start === undefined && end === undefined) return undefined;
+	return `${start ?? 1}-${end ?? ""}`;
+}
+
+/**
+ * The refusal for a call that sends range arguments, naming the `path` selector they meant; undefined when it sends
+ * none. Without it the arguments would be ignored and the whole file read.
+ */
+function rangeArgumentsError(args: Record<string, unknown>, readPath: string): string | undefined {
+	const sent = RANGE_ARGUMENT_KEYS.filter(key => args[key] != null);
+	if (sent.length === 0) return undefined;
+	const names = sent.map(key => `\`${key}\``).join(", ");
+	const { path: basePath, sel } = splitPathAndSel(readPath);
+	const raw = sel?.toLowerCase().split(":").includes("raw") ? ":raw" : "";
+	const example = `${basePath}${raw}:${rangeArgumentSelector(args) ?? "A-B"}`;
+	return `read takes no ${names} argument. Put the line range in path instead: ${example}`;
+}
+
 export type ReadToolInput = typeof readSchema.infer;
 
 type ReadParams = ReadToolInput;
@@ -1243,6 +1290,10 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		// subfolder's contents.
 		if (path.isAbsolute(key) && !approvalTargetNamesFile(key)) return [approvalDirectoryKey(key)];
 		return [key];
+	};
+	readonly formatApprovalDetails = (args: unknown): string[] => {
+		const rawPath = args && typeof args === "object" && "path" in args ? String(args.path ?? "") : "";
+		return [`Path: ${rawPath.length > 0 ? truncateForPrompt(rawPath) : "(missing)"}`];
 	};
 	/**
 	 * The file or folder this read looks at, keyed as {@link approvalCacheTargets} keys it; none for one web URL;
@@ -1711,6 +1762,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 
 		const shouldAddHashLines = !rawSelector && displayMode.hashLines;
 		const shouldAddLineNumbers = rawSelector ? false : shouldAddHashLines ? false : displayMode.lineNumbers;
+		const rowPrefixes = shouldAddHashLines || shouldAddLineNumbers;
 
 		const blocks: string[] = [];
 		const notices: string[] = [];
@@ -1836,14 +1888,15 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 
 		let outputText: string;
 		if (!rawSelector && fullLines && visibleSpans.length > 0) {
-			if (buffered && !spansCoverEveryLine(visibleSpans, fullLines.length)) {
+			if (rowPrefixes && buffered && !spansCoverEveryLine(visibleSpans, fullLines.length)) {
 				await warmBlockContext({ path: absolutePath, text: buffered.normalizedText });
 			}
 			const entries = buildLineEntriesWithBlockContext(
 				fullLines,
 				visibleSpans,
 				{ path: absolutePath, text: buffered?.normalizedText },
-				{ lineText: blockContextLineText(cuts, contextMaxColumns, displayLineByNumber) },
+				// Plain rows could not tell an off-window block boundary from the selection.
+				{ lineText: blockContextLineText(cuts, contextMaxColumns, displayLineByNumber), blockContext: rowPrefixes },
 			);
 			const firstLine = entries.find(entry => entry.kind === "line");
 			displayContent = {
@@ -1876,7 +1929,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		}
 		const details: ReadToolDetails = {
 			...(displayContent && { displayContent }),
-			rowPrefixes: shouldAddHashLines || shouldAddLineNumbers,
+			rowPrefixes,
 			raw: rawSelector || undefined,
 		};
 		if (notices.length > 0) {
@@ -1894,6 +1947,8 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		onUpdate?: AgentToolUpdateCallback<ReadToolDetails>,
 		toolContext?: AgentToolContext,
 	): Promise<AgentToolResult<ReadToolDetails>> {
+		const rangeError = rangeArgumentsError(params as Record<string, unknown>, params.path);
+		if (rangeError) throw new ToolError(rangeError);
 		// Beside an earlier call that may change files (a `bash` before this read in the same message), wait for it
 		// so the read returns the file as it left it. The model sees the batch's results only after every call ends,
 		// so waiting costs no turn latency. A single web fetch reads nothing an earlier call could change.
@@ -2916,7 +2971,9 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 					for (let i = 0; i < displayLines.length; i++) {
 						displayLineByNumber.set(startLineDisplay + i, displayLines[i] ?? "");
 					}
-					const bracketContextFullLines = rawSelector ? undefined : buffered?.addressableLines;
+					// Plain rows could not tell an off-window block boundary from the selection.
+					const bracketContextFullLines =
+						!rawSelector && displayMode.lineNumbers ? buffered?.addressableLines : undefined;
 					const displayedEndLine = startLineDisplay + Math.max(0, displayLines.length - 1);
 
 					let selectedContent = displayLines.join("\n");
