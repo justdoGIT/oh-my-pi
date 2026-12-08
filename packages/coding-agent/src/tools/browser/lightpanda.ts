@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import { $which, logger } from "@oh-my-pi/pi-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../tool-errors";
 import type { Browser } from "puppeteer-core";
 import { ToolAbortError } from "../tool-errors";
 import { findFreeCdpPort, gracefulKillTreeOnce, waitForCdp } from "./attach";
