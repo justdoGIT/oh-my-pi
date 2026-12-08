@@ -409,6 +409,11 @@ export class EventController {
 	 * until the next loop starts or the run ends.
 	 */
 	#showingAsyncWait = false;
+
+	/**
+	 * End timestamp of the current async wait; undefined when not awaiting.
+	 */
+	#asyncWaitEnd: number | undefined = undefined;
 	/**
 	 * The user ended a wait on outside work ({@link stopAwaitingAsyncWork}): the
 	 * run's next `agent_end` is a user interrupt, though its messages are the
