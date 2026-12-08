@@ -4,7 +4,15 @@
 
 ### Fixed
 
-- Fixed local Qwen4 on llama.cpp, LM Studio and vLLM-style engines offering `medium` (which its chat template rejects) instead of `high`; the thinking levels are now low/high/xhigh ([#22030](https://github.com/can1357/oh-my-pi/issues/22030))
+- OpenRouter Gemini models now receive JSON-wrapped tool results, preserving surrounding tool-output text the gateway previously dropped
+- Claude models on OpenRouter no longer emit synthetic `"reasoning unavailable"` items or duplicate foreign reasoning across tool-call turns
+- Fixed Antigravity CLI usage showing $0: its models now carry their API list prices, so plan usage shows the pay-as-you-go equivalent cost
+
+## [19.4.8] - 2026-12-07
+
+### Fixed
+
+- Fixed the thinking levels offered for local Qwen4 models on llama.cpp, LM Studio, and vLLM-compatible engines: `low`, `high`, and `xhigh` are now available instead of the previous options that included the unsupported `medium` level ([#22030](https://github.com/can1357/oh-my-pi/issues/22030)).
 
 ## [19.4.7] - 2026-12-06
 

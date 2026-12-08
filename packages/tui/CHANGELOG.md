@@ -2,9 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Host.renew()`: the main region shows another document from the next frame on, so Tern starts the view at its end instead of keeping the old reading position on the nodes that replaced the old ones.
+
 ### Fixed
 
-- Fixed `visibleWidth` measuring Indic conjuncts and other complex-script clusters wider than slicing and truncation cut them, which could misalign or overflow rows ([#22037](https://github.com/can1357/oh-my-pi/issues/22037))
+- Fixed terminal cleanup occasionally hanging or leaving synchronized output active when exiting under a backpressured output stream ([#21761](https://github.com/can1357/oh-my-pi/pull/21761) by [@asuffield](https://github.com/asuffield))
+
+## [19.4.8] - 2026-12-07
+
+### Fixed
+
+- Fixed `visibleWidth` to measure Indic conjuncts and other complex-script clusters consistently with text slicing and truncation, preventing terminal rows from misaligning or overflowing ([#22037](https://github.com/can1357/oh-my-pi/issues/22037)).
 
 ## [19.4.7] - 2026-12-06
 
