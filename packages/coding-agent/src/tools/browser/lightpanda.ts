@@ -90,7 +90,7 @@ export async function launchLightpanda(
 	subprocess.unref();
 	try {
 		await Promise.race([
-			waitForCdp(cdpUrl, 30_000, options.signal, { allow404: true }),
+			waitForCdp(cdpUrl, 30_000, options.signal),
 			subprocess.exited.then(code => {
 				throw new LightpandaUnavailableError(`Lightpanda exited before CDP became ready (exit ${code}).`);
 			}),
