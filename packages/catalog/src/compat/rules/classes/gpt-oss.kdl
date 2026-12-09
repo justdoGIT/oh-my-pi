@@ -1,8 +1,11 @@
 // Model-lineage compat for "gpt-oss"; regenerated from the frozen census using class taxonomy selectors.
 
-class "gpt-oss" {
+class "gpt-oss" priority=1 {
 	// The Harmony reasoning format accepts exactly low/medium/high on
 	// OpenAI-compatible chat hosts; Baseten's router serves high/max.
+	// Groq (and other OpenAI-compatible hosts) refuse `reasoning_content`;
+	// use `reasoning` instead.
+	reasoning-content-field "reasoning"
 	thinking-efforts "low" "medium" "high"
 	on "baseten" {
 		thinking-efforts "high" "max"
