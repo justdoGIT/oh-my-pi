@@ -225,7 +225,7 @@ jobs:
               # vmon, whose omp-ci template bakes a warm Cargo registry (only
               # crates added since the template build download). Fetch first.
               cargo fetch --locked
-              cargo deny --locked --offline check licenses sources
+              cargo deny --locked check licenses sources
          - name: Type check workspace
            run: bun run ci:check:full
          - name: Build collab web
