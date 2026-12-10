@@ -224,7 +224,7 @@ jobs:
               # for our own graph and resolution fails. Non-PR events land on
               # vmon, whose omp-ci template bakes a warm Cargo registry (only
               # crates added since the template build download). Fetch first.
-              export PATH="/home/kk/.cargo/bin:$PATH"
+              export PATH="/home/kk/.cargo/bin:/usr/bin:$PATH"
               cargo fetch --locked
               cargo deny --locked check licenses sources
          - name: Type check workspace
