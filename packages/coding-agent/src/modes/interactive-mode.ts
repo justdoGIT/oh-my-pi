@@ -413,6 +413,8 @@ import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "../plan-mode/settings";
 import { cfgStreamRedactPatterns } from "../stream/settings";
 import { cfgSttEnabled } from "../stt/settings";
 import { meterValue, voiceEnergy } from "../ui/apps/live-visualizer";
+import { presentRawSseViewer } from "../ui/apps/raw-sse";
+import { resolveRawSseDebugBuffer } from "../debug/raw-sse-buffer";
 import { combine, type SettingValueOf } from "../config/registry";
 import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "../advisor/settings";
 import {
@@ -1785,6 +1787,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				},
 				showAgentHub: () => this.showAgentHub(),
 				showJobsSheet: selected => this.showJobsSheet(selected),
+				sheetJobs: () => new Set(this.#jobsSheetSessions().flatMap(session => this.#sheetJobIds(session))),
 				steer: id => this.#steerAgent(id),
 				stopTurn: id => this.#stopTrayTurn(id),
 				killAgent: id => this.#killTrayAgent(id),
@@ -1793,7 +1796,10 @@ export class InteractiveMode implements InteractiveModeContext {
 				cancelJob: id => {
 					this.session.cancelAsyncJob(id);
 				},
-				openThread: ref => this.#fleet.open(ref),
+				openThread: ref => {
+					this.#fleet.open(ref);
+				},
+				canOpenThread: ref => this.#fleet.canOpen(ref),
 				showTape: open => this.#showTapeSheet(open),
 			},
 			this.hud.tray,
@@ -1886,9 +1892,11 @@ export class InteractiveMode implements InteractiveModeContext {
 				onChange: listener => observers.onChange(() => listener()),
 			},
 			jobs: () => this.session.asyncJobManager,
+			transcript: () => this.shell.transcript.blocks(),
 			toolCalls: () => this.#shownToolCalls(),
 			receipts: () => this.drawsFleetReceipts(),
 			record: row => this.#recordFleetRow(row),
+			openableMentions: (refs, canOpenThread) => this.#tray.openableMentions(refs, canOpenThread),
 			act: (act, ref) => this.#tray.act(act, ref),
 			now: () => Date.now(),
 		});
@@ -2149,7 +2157,14 @@ export class InteractiveMode implements InteractiveModeContext {
 				return;
 			case "copy-answer":
 			case "copy-error":
+			case "copy-request":
 				if (copyText) void this.#copyToClipboardWithStatus(copyText);
+				return;
+			case "restart-request":
+				this.#inputController.restartRequest();
+				return;
+			case "open-raw-stream":
+				void this.#openRawStream();
 				return;
 			case "edit-turn":
 			case "retry-turn":
@@ -6769,6 +6784,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		);
 	}
 
+	/** Show the viewed session's raw provider stream (a connection line's Open raw stream). */
+	async #openRawStream(): Promise<void> {
+		await presentRawSseViewer(this.shell, resolveRawSseDebugBuffer(this.viewSession), message =>
+			this.showStatus(message, { dim: true }),
+		);
+	}
+
 	async #copyToClipboardWithStatus(text: string): Promise<void> {
 		try {
 			await copyToClipboard(text);
@@ -6778,10 +6800,29 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
-	/** The jobs pill's sheet: the viewed session's job tree (no Cancel from a subagent view), opened on `selected`. */
+	/** The sessions a jobs sheet may show, in preference order: the viewed one, then the main one. */
+	#jobsSheetSessions(): AgentViewSession[] {
+		const viewed = this.viewSession;
+		return viewed === this.session ? [viewed] : [viewed, this.session];
+	}
+
+	/** The jobs `session`'s jobs sheet lists. */
+	#sheetJobIds(session: AgentViewSession): string[] {
+		const tree = session.getAsyncJobTree();
+		return tree ? [...tree.running, ...tree.recent].map(job => job.id) : [];
+	}
+
+	/**
+	 * The jobs sheet: the viewed session's job tree, or the main session's when only it lists `selected`,
+	 * opened on `selected`; Cancel only on the main session's own tree.
+	 */
 	showJobsSheet(selected?: string): void {
 		if (this.#jobsSheetHandle) return;
-		const session = this.viewSession;
+		// The viewed session's sheet, unless only the main one lists the selected job (a mention of it).
+		const sessions = this.#jobsSheetSessions();
+		const session =
+			(selected !== undefined && sessions.find(candidate => this.#sheetJobIds(candidate).includes(selected))) ||
+			sessions[0]!;
 		if (!session.getAsyncJobTree()) {
 			this.showWarning("Async background jobs are unavailable in this session.");
 			return;
@@ -6797,7 +6838,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					source: {
 						load: () => session.getAsyncJobTree() ?? { running: [], recent: [] },
 						inspect: (id: string) => session.inspectAsyncJob(id),
-						...(this.focusedAgentId
+						...(session !== this.session
 							? {}
 							: {
 									cancel: (id: string) => {

@@ -886,16 +886,17 @@ describe("replayed Responses reasoning", () => {
 		).toBe(replaying.countTokens(THINKING));
 	});
 
-	test("prices the thinking a filtered route rebuilds into a synthetic item for a tool-call turn", async () => {
-		// A filtering route that requires reasoning on tool calls and accepts a synthetic item rebuilds
-		// the dropped item from the turn's thinking text (OpenRouter's Claude routes, filter forced on).
+	test("drops the thinking a filtered OpenRouter Claude route no longer rebuilds, tool call or not", async () => {
+		// OpenRouter's Claude routes reject synthetic reasoning items on tool-call turns
+		// (`requiresReasoningContentForToolCalls #false`, openrouter.kdl), so the filtered
+		// thinking text is never rebuilt and is priced as absent.
 		const claude = bundled<"openrouter">("openrouter", "anthropic/claude-sonnet-4.5");
 		const openRouter = { ...claude, compat: { ...claude.compat, filterReasoningHistory: true } };
 		const tokenizer = new Tokenizer(openRouter);
 		const cases: Array<[AssistantMessage["content"][number], AssistantMessage["stopReason"], string[]]> = [
-			// The whole thinking text rides as `reasoning_text`, never a placeholder.
-			[toolCall, "toolUse", [THINKING, "read", '{"path":"a.ts"}']],
-			// Without a tool call nothing is rebuilt and the thinking text is dropped.
+			// The tool call survives; its thinking text does not ride as `reasoning_text`.
+			[toolCall, "toolUse", ["read", '{"path":"a.ts"}']],
+			// Without a tool call nothing is rebuilt either.
 			[{ type: "text", text: "answer" }, "stop", ["answer"]],
 		];
 		for (const [last, stopReason, expected] of cases) {

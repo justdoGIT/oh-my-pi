@@ -10,9 +10,12 @@ provider "groq" {
 	// Groq validates assistant message properties and refuses `reasoning_content`
 	// (400 "property 'reasoning_content' is unsupported"), so the Kimi lineage's
 	// tool-call replay field, real or the "." placeholder, is never sent here.
+	// Use `reasoning` instead (accepted by Groq's OpenAI-compatible API).
+	reasoning-content-field "reasoning"
 	requires-reasoning-content-for-tool-calls #false
 	thinking-mode "effort"
 	class "unknown" {
+		reasoning-content-field "reasoning"
 		thinking-efforts "minimal" "low" "medium" "high" "xhigh"
 	}
 	// Groq accepts OpenAI `reasoning_effort` for Qwen, with `none` as its off
@@ -20,6 +23,7 @@ provider "groq" {
 	// is unsupported"). Its documented Qwen ladder (Qwen 3.8) is low/medium/high;
 	// `minimal` answers 400 "invalid Qwen3.8 reasoning_effort".
 	class "qwen" {
+		reasoning-content-field "reasoning"
 		thinking-format "openai"
 		reasoning-disable-mode "none-effort"
 		thinking-efforts "low" "medium" "high"
