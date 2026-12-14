@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust checks and build
+    runs-on: ci-rust
+    env:
+      RUSTC_WRAPPER: sccache
+    steps:
+      - name: Configure isolated local sccache
+        shell: bash
+        run: |
+          set -euo pipefail
+          port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+          printf '%s\n' \
+            'SCCACHE_CONF=/dev/null' \
+            'SCCACHE_MULTILEVEL_CHAIN=disk' \
+            "SCCACHE_DIR=$RUNNER_TEMP/omp-sccache" \
+            "SCCACHE_SERVER_PORT=$port" >> "$GITHUB_ENV"
+      - name: Check out repository
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Toolchain and cache versions
+        run: |
+          cargo --version
+          rustc --version
+          sccache --version
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --no-deps -- -D warnings
+      - name: Build workspace
+        run: cargo build --release --workspace
+      - name: Run builtins tests
+        run: cargo nextest run --release -p omp-builtins
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats

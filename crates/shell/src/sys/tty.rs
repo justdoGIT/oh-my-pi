@@ -615,15 +615,15 @@ mod unix {
 		#[test]
 		fn pty_open_redrives_only_the_kernel_clone_race() {
 			let mut attempts = 0;
-			redrive_pty_open(|| {
+			let res = redrive_pty_open(|| {
 				attempts += 1;
 				if attempts < 3 {
 					Err(io::Error::from_raw_os_error(-6))
 				} else {
 					Ok(())
 				}
-			})
-			.unwrap();
+			});
+			assert!(res.is_ok());
 			assert_eq!(attempts, 3);
 
 			let mut attempts = 0;
